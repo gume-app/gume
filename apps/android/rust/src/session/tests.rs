@@ -141,12 +141,12 @@ fn commands_edit_and_report_the_timeline() {
     assert_eq!(state["aspect"], "Original");
     assert_eq!(state["captions"][0]["text"], "Olá");
 
-    let (w, h, pixels) = app.0.render_frame(0.5, 320, 320);
+    let (w, h, pixels) = app.0.render_frame(0.5, 320, 320, false);
     assert_eq!((w, h), (160, 90));
     // RGBA: the red second.
     assert!(pixels[0] > 150 && pixels[2] < 80, "{:?}", &pixels[..4]);
     // The end shows the last picture, not black.
-    let (.., pixels) = app.0.render_frame(state["duration"].as_f64().unwrap(), 320, 320);
+    let (.., pixels) = app.0.render_frame(state["duration"].as_f64().unwrap(), 320, 320, false);
     assert!(pixels[2] > 150, "{:?}", &pixels[..4]);
 
     let mut audio = editor::mixer::TrackAudio::new(app.0.audio_plan(0.0), 48_000);
@@ -327,7 +327,7 @@ fn every_transition_goes_on_a_cut() {
         let kind = &kind["value"];
         let state = app.step(json!({"op": "transition", "id": first, "kind": kind, "duration": 0.4}));
         assert_eq!(state["main"][0]["transition"], json!({"kind": kind, "duration": 0.4}));
-        app.0.render_frame(1.0, 160, 160);
+        app.0.render_frame(1.0, 160, 160, false);
     }
     // Its length stays when only the kind changes, and the old names work.
     let state = app.run(json!({"op": "transition", "id": first, "kind": "fade"}));
@@ -399,10 +399,43 @@ fn the_background_is_removed_field_by_field() {
 }
 
 #[test]
+fn playing_shows_edits_at_once_where_a_background_goes() {
+    let (app, [first, ..]) = App::with_clips();
+    // Nobody is in it: only what is put behind is left.
+    app.run(json!({"op": "set_look", "id": first, "look": {"cutout": {}}}));
+    let behind = |color: u32| app.run(json!({"op": "set_background", "id": first, "background": {"Color": color}}));
+    let middle = |time: f64, side: u32, playing: bool| {
+        let (width, height, pixels) = app.0.render_frame(time, side, side, playing);
+        assert_eq!(width, side);
+        let at = ((height / 2 * width + width / 2) * 4) as usize;
+        [pixels[at], pixels[at + 1], pixels[at + 2]]
+    };
+    behind(0x00C850);
+    // As a screen asks: twice for each picture of the video.
+    for tick in 0..20 {
+        assert_eq!(middle(tick as f64 / 60.0, 80, true), [0, 0xC8, 0x50], "tick {tick}");
+    }
+    behind(0xF00010);
+    for tick in 20..30 {
+        assert_eq!(middle(tick as f64 / 60.0, 80, true), [0xF0, 0, 0x10], "tick {tick}");
+    }
+    assert_eq!(middle(0.5, 160, false), [0xF0, 0, 0x10], "stopped");
+    // On into the next clip, which keeps its background: all of it green.
+    for tick in 55..70 {
+        let [r, g, b] = middle(tick as f64 / 60.0, 80, true);
+        if tick < 59 {
+            assert_eq!([r, g, b], [0xF0, 0, 0x10], "tick {tick}");
+        } else if tick > 61 {
+            assert!(g > 100 && r < 80 && b < 80, "tick {tick}: {r} {g} {b}");
+        }
+    }
+}
+
+#[test]
 fn what_is_behind_a_person_shows_in_the_preview() {
     let person = format!("{}/../../../crates/editor/tests/fixtures/person.jpg", env!("CARGO_MANIFEST_DIR"));
     let pixel = |app: &App, x: f64, y: f64| {
-        let (width, height, pixels) = app.0.render_frame(0.5, 640, 360);
+        let (width, height, pixels) = app.0.render_frame(0.5, 640, 360, false);
         let at = ((y * height as f64) as usize * width as usize + (x * width as f64) as usize) * 4;
         [pixels[at], pixels[at + 1], pixels[at + 2]]
     };
@@ -621,10 +654,10 @@ fn the_preview_changes_size_and_back() {
         let middle = ((h / 2 * w + w / 2) * 4) as usize;
         (w, pixels[middle] > 150 && pixels[middle + 2] < 80)
     };
-    assert_eq!(red(app.0.render_frame(0.5, 160, 160)), (160, true));
-    assert_eq!(red(app.0.render_frame(0.5, 80, 80)), (80, true));
-    assert_eq!(red(app.0.render_frame(0.6, 160, 160)), (160, true));
-    assert_eq!(red(app.0.render_frame(0.1, 80, 80)), (80, true));
+    assert_eq!(red(app.0.render_frame(0.5, 160, 160, false)), (160, true));
+    assert_eq!(red(app.0.render_frame(0.5, 80, 80, false)), (80, true));
+    assert_eq!(red(app.0.render_frame(0.6, 160, 160, false)), (160, true));
+    assert_eq!(red(app.0.render_frame(0.1, 80, 80, false)), (80, true));
 }
 
 #[test]

@@ -125,8 +125,10 @@ class Editor(private val context: Context, scope: CoroutineScope) {
         alive.update { it + 1 }
         work.launch(Dispatchers.Default) {
             for (time in frames) {
-                val side = if (moving || dragging) MOVING_SIDE else if (playing) PREVIEW_SIDE else STILL_SIDE
-                val bitmap = Engine.toBitmap(Engine.renderFrame(handle, time, side, side))
+                val moved = moving || dragging
+                val plays = playing
+                val side = if (moved) MOVING_SIDE else if (plays) PREVIEW_SIDE else STILL_SIDE
+                val bitmap = Engine.toBitmap(Engine.renderFrame(handle, time, side, side, plays && !moved))
                 val found = if (playing) null else parseBoxes(ask(patch("op" to "boxes", "at" to time)))
                 withContext(Dispatchers.Main) {
                     preview = bitmap

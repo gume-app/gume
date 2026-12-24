@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use media::{EncodeSettings, Encoder, GifEncoder, Streams, VideoCodec};
 
+use crate::ahead::Moment;
 use crate::mixer::TrackAudio;
 use crate::caption_render::CaptionPainter;
 use crate::captions::CaptionTrack;
@@ -432,21 +433,64 @@ impl<'a> Frames<'a> {
     }
 
     fn at(&mut self, time: f64) -> Result<Vec<u8>, String> {
-        let job = self.job;
-        let mut canvas = self.decoders.render_with(&job.video.frame_plan(time), &job.video.overlays(time));
-        // Better no file than one with a background left in.
-        if let Some(trouble) = self.decoders.take_trouble() {
-            return Err(trouble);
-        }
-        self.painter.draw_at(
-            &mut canvas,
-            self.size.0,
-            self.size.1,
-            job.captions.active_at(time).chain(job.texts.active_at(time)),
-            time,
-        );
-        Ok(canvas)
+        let Moment { plan, overlays } = Moment::of(&self.job.video, time);
+        let canvas = self.decoders.render_with(&plan, &overlays);
+        let trouble = self.decoders.take_trouble();
+        with_texts(self.job, &self.painter, self.size, canvas, trouble, time)
     }
+}
+
+/// A frame of the clips with the captions and texts of that time on it.
+fn with_texts(
+    job: &ExportJob,
+    painter: &CaptionPainter,
+    size: (u32, u32),
+    mut canvas: Vec<u8>,
+    trouble: Option<String>,
+    time: f64,
+) -> Result<Vec<u8>, String> {
+    // Better no file than one with a background left in.
+    if let Some(trouble) = trouble {
+        return Err(trouble);
+    }
+    let items = job.captions.active_at(time).chain(job.texts.active_at(time));
+    painter.draw_at(&mut canvas, size.0, size.1, items, time);
+    Ok(canvas)
+}
+
+/// Draws `count` frames, the first at `start`, and gives each to `write` in
+/// order. Where a background is removed, which takes most of the time, the
+/// steps of the work go on at once: the frames are the same.
+fn draw_frames(
+    job: &ExportJob,
+    size: (u32, u32),
+    (start, fps, count): (f64, f64, u64),
+    mut write: impl FnMut(u64, Vec<u8>) -> Result<(), String>,
+) -> Result<(), String> {
+    let time = move |index: u64| start + index as f64 / fps;
+    if !job.video.cuts_out_between(start, time(count), |_| true) {
+        let mut frames = Frames::new(job, size);
+        return (0..count).try_for_each(|index| write(index, frames.at(time(index))?));
+    }
+    // Without room in between, like the steps: a frame can be 33 MB.
+    let (drawn, to_write) = flume::bounded(0);
+    std::thread::scope(|scope| {
+        let drawing = std::thread::Builder::new().name("export-frames".into()).spawn_scoped(scope, move || {
+            let Frames { mut decoders, painter, .. } = Frames::new(job, size);
+            let mut times = (0..count).map(time);
+            let moments = (0..count).map(|index| Moment::of(&job.video, time(index)));
+            decoders.render_all(moments, |canvas, trouble| {
+                let time = times.next().expect("one for each frame");
+                let frame = with_texts(job, &painter, size, canvas, trouble, time);
+                let good = frame.is_ok();
+                // Nobody takes it once the export was cancelled or failed.
+                drawn.send(frame).is_ok() && good
+            });
+        });
+        drawing.expect("failed to start the export's drawing thread");
+        // Gone with an error, it stops the drawing.
+        to_write.into_iter().zip(0..count).try_for_each(|(frame, index)| write(index, frame?))
+    })
 }
 
 /// The timeline's sound from a moment on, in pieces of any size, with
@@ -507,18 +551,15 @@ fn write_video(job: &ExportJob, output: &OutputOptions, path: &Path, report: Rep
         .map_err(|error| format!("Could not start the file: {error}"))?;
     let fps = settings.frame_rate as f64;
     let count = frame_count(end - start, fps);
-    let mut frames = Frames::new(job, encoder.size());
     let mut samples = Samples::new(job, start);
-    for index in 0..count {
+    draw_frames(job, encoder.size(), (start, fps, count), |index, frame| {
         report(index, count)?;
-        encoder
-            .write_video(&frames.at(start + index as f64 / fps)?)
-            .map_err(|error| format!("Could not encode video: {error}"))?;
+        encoder.write_video(&frame).map_err(|error| format!("Could not encode video: {error}"))?;
         // Sound up to the end of this frame.
         encoder
             .write_audio(&samples.until((index + 1) as f64 / fps))
-            .map_err(|error| format!("Could not encode audio: {error}"))?;
-    }
+            .map_err(|error| format!("Could not encode audio: {error}"))
+    })?;
     let name = encoder.video_encoder_name();
     encoder
         .finish()
@@ -558,13 +599,11 @@ fn write_gif(job: &ExportJob, output: &OutputOptions, path: &Path, report: Repor
     let rate = output.gif_frame_rate.clamp(1, 50);
     let mut gif =
         GifEncoder::create(path, size, rate).map_err(|error| format!("Could not start the file: {error}"))?;
-    let mut frames = Frames::new(job, size);
     let count = frame_count(end - start, rate as f64);
-    for index in 0..count {
+    draw_frames(job, size, (start, rate as f64, count), |index, frame| {
         report(index, count)?;
-        gif.write_video(&frames.at(start + index as f64 / rate as f64)?)
-            .map_err(|error| format!("Could not encode the GIF: {error}"))?;
-    }
+        gif.write_video(&frame).map_err(|error| format!("Could not encode the GIF: {error}"))
+    })?;
     gif.finish().map_err(|error| format!("Could not finish the file: {error}"))?;
     Ok("gif")
 }
@@ -892,6 +931,68 @@ mod tests {
             let pixel = image::open(&out).unwrap().to_rgb8().get_pixel(20, 20).0;
             assert_eq!(pixel[1] > pixel[0], green, "{time}: {pixel:?}");
             let _ = std::fs::remove_file(out);
+        }
+    }
+
+    /// Removing backgrounds draws several frames at once.
+    fn cut_out(name: &str) -> (PathBuf, ExportJob) {
+        let path = crate::cutout::tests::moving(name);
+        let video = crate::ahead::tests::everything(&path);
+        let mut texts = CaptionTrack::default();
+        texts.add_text(0.1, 1.0, "Hi".into(), CaptionStyle::default(), (0.5, 0.5));
+        let options = ExportOptions { resolution: Resolution::Source, ..ExportOptions::default() };
+        (path, ExportJob { duration: video.duration(), video, captions: CaptionTrack::default(), texts, options })
+    }
+
+    #[test]
+    fn frames_with_cut_outs_are_those_drawn_one_by_one() {
+        let (path, job) = cut_out("export-same");
+        let (size, start, fps, count) = ((320, 180), 0.1, 30.0, 40);
+        let mut serial = Frames::new(&job, size);
+        let mut next = 0;
+        let same = |index: u64, frame: Vec<u8>| {
+            assert_eq!(index, next);
+            assert!(serial.at(start + index as f64 / fps).unwrap() == frame, "frame {index}");
+            next += 1;
+            Ok(())
+        };
+        draw_frames(&job, size, (start, fps, count), same).unwrap();
+        assert_eq!(next, count);
+        // Whatever stops the writing stops the drawing, and is what is told.
+        let mut written = 0;
+        let full = |_, _| {
+            written += 1;
+            if written == 3 { Err("The disk is full".to_string()) } else { Ok(()) }
+        };
+        assert_eq!(draw_frames(&job, size, (start, fps, count), full), Err("The disk is full".into()));
+        assert_eq!(written, 3);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn an_export_with_cut_outs_ends_well_or_is_cancelled() {
+        let (path, job) = cut_out("export-ends");
+        let out = std::env::temp_dir().join(format!("opencut-ahead-{}.mp4", std::process::id()));
+        let duration = job.duration;
+        let events = spawn(job, out.clone(), Arc::default());
+        assert!(matches!(events.iter().last(), Some(ExportEvent::Done { .. })));
+        assert!((media::probe(&out).unwrap().duration - duration).abs() < 0.15);
+
+        let (other, job) = cut_out("export-cancelled");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let events = spawn(job, out.clone(), cancel.clone());
+        let mut last = None;
+        for event in events {
+            // In the middle of it.
+            if matches!(event, ExportEvent::Progress(done) if done > 0.0) {
+                cancel.store(true, Ordering::SeqCst);
+            }
+            last = Some(event);
+        }
+        assert!(matches!(last, Some(ExportEvent::Failed(error)) if error == "Export cancelled"));
+        assert!(!out.exists());
+        for path in [path, other] {
+            let _ = std::fs::remove_file(path);
         }
     }
 

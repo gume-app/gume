@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::animation::Animations;
 use crate::captions::Edge;
-use crate::cutout::Quality;
+use crate::cutout::{Cutout, Quality};
 use crate::effects::Effect;
 use crate::keyframes::{Curve, Keyframes};
 use crate::look::Look;
@@ -426,6 +426,16 @@ impl PlacedClip<'_> {
         let into = (time - self.start).clamp(0.0, clip.duration);
         media_time(clip.source_start, clip.duration, clip.speed, clip.frozen, clip.reversed, into)
     }
+}
+
+/// When a clip shows, transitions included.
+struct Showing<'a> {
+    from: f64,
+    to: f64,
+    look: &'a Look,
+    media: MediaId,
+    /// 0 for a frozen picture.
+    speed: f64,
 }
 
 /// Shortest clip a split may leave behind, in seconds.
@@ -1482,26 +1492,68 @@ impl VideoTrack {
             .collect()
     }
 
+    /// Whether any clip has its background removed.
+    pub(crate) fn cuts_out(&self) -> bool {
+        let mut lanes = self.lanes.iter().flat_map(|lane| &lane.clips);
+        self.clips.iter().any(|clip| clip.look.cutout.is_some()) || lanes.any(|clip| clip.look.cutout.is_some())
+    }
+
     /// Whether a clip that shows between two moments has its background
     /// removed with the fine model.
     pub(crate) fn cuts_out_finely(&self, start: f64, end: f64) -> bool {
-        let fine = |look: &Look| look.cutout.is_some_and(|cutout| cutout.quality == Quality::Fine);
+        self.cuts_out_between(start, end, |cutout| cutout.quality == Quality::Fine)
+    }
+
+    /// Whether a clip that shows between two moments has its background
+    /// removed in such a way.
+    pub(crate) fn cuts_out_between(&self, start: f64, end: f64, way: impl Fn(&Cutout) -> bool) -> bool {
         // A single picture is the one at the start.
         let shows = |from: f64, to: f64| (from < end || from <= start) && to >= start;
+        let clips = self.pictures();
+        clips.iter().any(|clip| clip.look.cutout.as_ref().is_some_and(&way) && shows(clip.from, clip.to))
+    }
+
+    /// The videos that show between two moments: from when, until when, and
+    /// how many different pictures a second they have there.
+    pub(crate) fn video_rates(&self, start: f64, end: f64) -> Vec<(f64, f64, f64)> {
+        let clips = self.pictures().into_iter().filter(|clip| clip.from <= end && clip.to >= start);
+        let rate = |clip: Showing| {
+            let info = &self.asset(clip.media)?.info;
+            let video = info.video.filter(|_| !info.still)?;
+            Some((clip.from, clip.to, video.frame_rate * clip.speed))
+        };
+        clips.filter_map(rate).collect()
+    }
+
+    /// The clips with a place in the picture.
+    fn pictures(&self) -> Vec<Showing<'_>> {
         let placed: Vec<PlacedClip> = self.placed().filter(|_| !self.main.hidden).collect();
         // A transition shows both clips on either side of the cut.
         let beyond = |pair: Option<&[PlacedClip]>| {
             let transition = pair.and_then(|pair| self.transition_between(pair[0].clip, pair[1].clip));
             transition.map_or(0.0, |(_, duration)| duration / 2.0)
         };
-        let main = placed.iter().enumerate().map(|(n, clip)| {
+        let main = placed.iter().enumerate().map(|(n, placed_clip)| {
             let before = beyond(n.checked_sub(1).and_then(|before| placed.get(before..=n)));
             let after = beyond(placed.get(n..n + 2));
-            (clip.start - before, clip.start + clip.clip.duration + after, &clip.clip.look)
+            let clip = placed_clip.clip;
+            Showing {
+                from: placed_clip.start - before,
+                to: placed_clip.end() + after,
+                look: &clip.look,
+                media: clip.media,
+                speed: if clip.frozen { 0.0 } else { clip.speed },
+            }
         });
         let lanes = self.lanes.iter().filter(|lane| lane.kind == LaneKind::Video && !lane.hidden);
-        main.chain(lanes.flat_map(|lane| &lane.clips).map(|clip| (clip.start, clip.end(), &clip.look)))
-            .any(|(from, to, look)| fine(look) && shows(from, to))
+        let lanes = lanes.flat_map(|lane| &lane.clips).map(|clip| Showing {
+            from: clip.start,
+            to: clip.end(),
+            look: &clip.look,
+            media: clip.media,
+            speed: if clip.frozen { 0.0 } else { clip.speed },
+        });
+        main.chain(lanes).collect()
     }
 
     /// The sound of `source` for transcription. A chosen track or clip is

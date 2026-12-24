@@ -283,6 +283,11 @@ impl Project {
         self.playing
     }
 
+    /// Playing forward at normal speed: what comes next is known.
+    pub(crate) fn plays_on(&self) -> bool {
+        self.playing && self.rate == 1.0
+    }
+
     /// While recording a voice-over the playhead goes on by itself.
     pub(crate) fn seek(&mut self, time: f64, cx: &mut Context<Self>) {
         if self.recording.is_some() {

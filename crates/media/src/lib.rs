@@ -22,7 +22,7 @@ pub use gif::GifEncoder;
 #[cfg(target_os = "linux")]
 pub use encode::set_openh264;
 pub use still::{STILL_DURATION, is_still};
-pub use video::{VideoDecoder, VideoFrame};
+pub use video::{IdleDecoder, VideoDecoder, VideoFrame};
 
 pub type Error = ffmpeg::Error;
 

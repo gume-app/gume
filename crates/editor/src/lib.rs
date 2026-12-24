@@ -5,6 +5,7 @@
 
 use std::sync::OnceLock;
 
+pub mod ahead;
 pub mod animation;
 pub mod autocaption;
 pub mod backward_audio;

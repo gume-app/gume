@@ -25,7 +25,11 @@ object Engine {
     @JvmStatic external fun destroy(handle: Long)
     /** Everything but media goes through here: see PROTOCOL.md. */
     @JvmStatic external fun command(handle: Long, json: String): String
-    @JvmStatic external fun renderFrame(handle: Long, time: Double, maxWidth: Int, maxHeight: Int): ByteArray?
+    /**
+     * While [playing], the next pictures may be begun before they are asked for: call it once
+     * more without it when playing ends.
+     */
+    @JvmStatic external fun renderFrame(handle: Long, time: Double, maxWidth: Int, maxHeight: Int, playing: Boolean): ByteArray?
     @JvmStatic external fun thumbnail(handle: Long, media: Long, width: Int, height: Int): ByteArray?
     /**
      * What a choice of the catalog's filters, effects or transitions looks like on a picture from

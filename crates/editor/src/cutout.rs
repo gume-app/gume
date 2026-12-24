@@ -16,7 +16,7 @@ mod matte;
 mod refine;
 mod tidy;
 
-pub(crate) use matte::Mattes;
+pub(crate) use matte::{Found, Looks, Mattes, Small};
 pub(crate) use refine::{Room, cut_out};
 
 /// Why an export with fine background removal can't start yet: offer
@@ -125,7 +125,7 @@ pub fn spawn_download(quality: Quality, cancel: Arc<AtomicBool>) -> flume::Recei
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::{Path, PathBuf};
     use std::time::Instant;
 
@@ -149,7 +149,7 @@ mod tests {
         }
     }
 
-    fn person() -> PathBuf {
+    pub(crate) fn person() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/person.jpg")
     }
 
@@ -228,7 +228,7 @@ mod tests {
     }
 
     /// Twenty frames of the person moving to the right.
-    fn moving(name: &str) -> PathBuf {
+    pub(crate) fn moving(name: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!("opencut-cutout-{}-{name}.mp4", std::process::id()));
         let (width, height) = (SIZE.0 as u32, SIZE.1 as u32);
         let still = media::VideoDecoder::open(&person(), width, height).unwrap().frame_at(0.0).unwrap().unwrap();
@@ -282,7 +282,7 @@ mod tests {
             let mut decoder = media::VideoDecoder::open(&video, size.0, size.1).unwrap();
             let frame = decoder.frame_at((n as f64 + 0.5) / 25.0).unwrap().unwrap();
             // The preview never asks the fine one.
-            mattes.matte(&video, &frame, false, Quality::Fine).unwrap();
+            mattes.matte_of(&video, &frame, Quality::Fine).unwrap();
             mattes.runs
         };
         assert_eq!([0, 1, 2, 1, 0].map(|n| look((640, 360), n)), [1, 2, 3, 3, 3]);
@@ -342,10 +342,10 @@ mod tests {
             for n in 0..count {
                 let mut frame = decoder.frame_at(from + n as f64 / 25.0).unwrap().unwrap();
                 let start = Instant::now();
-                let matte = mattes.matte(&video, &frame, false, quality).unwrap();
+                let matte = mattes.matte_of(&video, &frame, quality).unwrap();
                 looking.push(start.elapsed().as_secs_f64() * 1e3);
                 let start = Instant::now();
-                cut_out(&mut frame, matte, &cutout, &mut room);
+                cut_out(&mut frame, matte.matte(), &cutout, &mut room);
                 cutting.push(start.elapsed().as_secs_f64() * 1e3);
             }
             for times in [&mut looking, &mut cutting] {

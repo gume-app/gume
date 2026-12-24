@@ -2,7 +2,7 @@
 //! keeping those steady from one picture to the next.
 
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use media::VideoFrame;
@@ -13,6 +13,8 @@ use rten_tensor::prelude::*;
 use super::tidy::tidy;
 use super::{FINE_MODEL_MISSING, Quality};
 use crate::pixels::{Pixels, pixel, resample, shrink};
+use crate::render::Taken;
+use crate::video_track::FrameSource;
 
 /// MediaPipe's selfie segmentation, Apache-2.0: see `models/README.md`.
 static FAST_MODEL: &[u8] = include_bytes!("../../models/selfie.onnx");
@@ -219,20 +221,127 @@ fn resized(from: Pixels, width: usize, height: usize) -> Vec<u8> {
     out
 }
 
+/// What of a picture the network looks at. Made where the picture is
+/// decoded, so that the picture itself needn't wait for the network.
+pub(crate) struct Small {
+    /// Seconds into the file.
+    time: f64,
+    size: (usize, usize),
+    /// Not there when the picture was looked at before.
+    bgra: Option<Vec<u8>>,
+}
+
+/// Which pictures were looked at, without the mattes: enough to decide what
+/// to decode next while the network is still busy with those before. Goes
+/// through the same changes as `Mattes::seen`.
+pub(crate) struct Looks {
+    chosen: bool,
+    /// Last used first.
+    seen: VecDeque<Look>,
+}
+
+#[derive(Clone)]
+struct Look {
+    path: Arc<Path>,
+    quality: Quality,
+    time: f64,
+    /// It was shown, not only looked at to steady another.
+    shown: bool,
+}
+
+impl Looks {
+    /// Moments to look at before the one at `time`, so that a picture
+    /// jumped to is as steady as one played up to. Empty while playing.
+    pub fn lead_in(&self, path: &Path, time: f64, reversed: bool, wanted: Quality) -> Vec<f64> {
+        let quality = chosen(self.chosen, wanted);
+        let way = if reversed { -1.0 } else { 1.0 };
+        // The picture shown at a moment began a little before it.
+        let same = if reversed { -0.9 * LEAD_IN } else { -1e-3 };
+        // One already steadied: this very picture, or one just before it. A
+        // picture only looked at to steady others has none before itself.
+        let near = |seen: &Look| {
+            let ago = (time - seen.time) * way;
+            seen.shown && (same..REACH).contains(&ago) && seen.quality == quality && *seen.path == *path
+        };
+        if self.seen.iter().any(near) || (!self.chosen && self.plays(path, time, way)) {
+            return Vec::new();
+        }
+        (1..=NEIGHBORS).rev().map(|n| time - n as f64 * LEAD_IN * way).filter(|time| *time >= 0.0).collect()
+    }
+
+    /// Whether the last two pictures shown were as far from each other as
+    /// the later one is from `time`: then looking at more would only make
+    /// the preview fall behind.
+    fn plays(&self, path: &Path, time: f64, way: f64) -> bool {
+        let shown = self.seen.iter().filter(|seen| seen.shown && *seen.path == *path);
+        let mut ago: Vec<f64> = shown.map(|seen| (time - seen.time) * way).filter(|ago| *ago > 0.0).collect();
+        ago.sort_by(f64::total_cmp);
+        matches!(ago[..], [last, before, ..] if last < STEP && (before - 2.0 * last).abs() < 0.4 * last)
+    }
+
+    /// Takes note that `frame` is looked at next, and gives what the network
+    /// needs of it. `shown` when the picture itself was asked for.
+    pub fn look(&mut self, path: &Path, frame: &VideoFrame, wanted: Quality, shown: bool) -> Small {
+        let quality = chosen(self.chosen, wanted);
+        let same = |seen: &Look| (seen.time - frame.time).abs() < 1e-4 && seen.quality == quality && *seen.path == *path;
+        let size = looked_at(quality, frame.width as usize, frame.height as usize);
+        let (mut look, bgra) = match self.seen.iter().position(same) {
+            Some(at) => (self.seen.remove(at).expect("just found"), None),
+            None => {
+                self.seen.truncate(KEPT - 1);
+                let look = Look { path: path.into(), quality, time: frame.time, shown: false };
+                (look, Some(small_copy(frame, size)))
+            }
+        };
+        look.shown |= shown;
+        self.seen.push_front(look);
+        Small { time: frame.time, size, bgra }
+    }
+}
+
+fn small_copy(frame: &VideoFrame, size: (usize, usize)) -> Vec<u8> {
+    let from = Pixels { bgra: &frame.bgra, width: frame.width as usize, height: frame.height as usize };
+    resized(from, size.0, size.1)
+}
+
+/// The preview always does with the fast one.
+fn chosen(chosen: bool, wanted: Quality) -> Quality {
+    if chosen { wanted } else { Quality::Fast }
+}
+
+/// A `Matte` to hand on, while others are worked out.
+pub(crate) struct Kept {
+    alpha: Arc<Vec<u8>>,
+    bgra: Arc<Vec<u8>>,
+    size: (usize, usize),
+}
+
+impl Kept {
+    pub fn matte(&self) -> Matte<'_> {
+        Matte { alpha: &self.alpha, bgra: &self.bgra, width: self.size.0, height: self.size.1 }
+    }
+}
+
+/// A picture, and where the people in it are if its background is to go.
+pub(crate) struct Found {
+    pub frame: Option<VideoFrame>,
+    pub matte: Option<Kept>,
+}
+
 /// A picture the network has looked at.
 struct Seen {
-    path: PathBuf,
+    path: Arc<Path>,
     quality: Quality,
     /// Seconds into the file.
     time: f64,
     size: (usize, usize),
     /// What it looked at, to tell what moved.
-    bgra: Vec<u8>,
+    bgra: Arc<Vec<u8>>,
     raw: Vec<u8>,
     /// `raw` is what the network saw in another picture.
     borrowed: bool,
     /// The matte in the end, once the picture itself was asked for.
-    steady: Option<Vec<u8>>,
+    steady: Option<Arc<Vec<u8>>>,
 }
 
 /// Gives the mattes of pictures, never looking at one twice while it
@@ -246,6 +355,9 @@ pub(crate) struct Mattes {
     /// How many pictures the networks looked at.
     #[cfg(test)]
     pub runs: usize,
+    /// Taken for each picture besides, as on a slow device.
+    #[cfg(test)]
+    pub pause: std::time::Duration,
 }
 
 impl Mattes {
@@ -256,46 +368,52 @@ impl Mattes {
             seen: VecDeque::new(),
             #[cfg(test)]
             runs: 0,
+            #[cfg(test)]
+            pause: std::time::Duration::ZERO,
         }
     }
 
-    fn quality(&self, wanted: Quality) -> Quality {
-        if self.chosen { wanted } else { Quality::Fast }
-    }
-
-    /// Moments to `look` at before the one at `time`, so that a picture
-    /// jumped to is as steady as one played up to. Empty while playing.
-    pub fn lead_in(&self, path: &Path, time: f64, reversed: bool, wanted: Quality) -> Vec<f64> {
-        let quality = self.quality(wanted);
-        let way = if reversed { -1.0 } else { 1.0 };
-        // The picture shown at a moment began a little before it.
-        let same = if reversed { -0.9 * LEAD_IN } else { -1e-3 };
-        // One already steadied: this very picture, or one just before it. A
-        // picture only looked at to steady others has none before itself.
-        let near = |seen: &Seen| {
-            let ago = (time - seen.time) * way;
-            seen.steady.is_some() && (same..REACH).contains(&ago) && seen.quality == quality && seen.path == path
+    /// What is remembered, for deciding what to decode.
+    pub fn looks(&self) -> Looks {
+        let look = |seen: &Seen| Look {
+            path: seen.path.clone(),
+            quality: seen.quality,
+            time: seen.time,
+            shown: seen.steady.is_some(),
         };
-        if self.seen.iter().any(near) || (!self.chosen && self.plays(path, time, way)) {
-            return Vec::new();
-        }
-        (1..=NEIGHBORS).rev().map(|n| time - n as f64 * LEAD_IN * way).filter(|time| *time >= 0.0).collect()
+        Looks { chosen: self.chosen, seen: self.seen.iter().map(look).collect() }
     }
 
-    /// Whether the last two pictures shown were as far from each other as
-    /// the later one is from `time`: then looking at more would only make
-    /// the preview fall behind.
-    fn plays(&self, path: &Path, time: f64, way: f64) -> bool {
-        let shown = self.seen.iter().filter(|seen| seen.steady.is_some() && seen.path == path);
-        let mut ago: Vec<f64> = shown.map(|seen| (time - seen.time) * way).filter(|ago| *ago > 0.0).collect();
-        ago.sort_by(f64::total_cmp);
-        matches!(ago[..], [last, before, ..] if last < STEP && (before - 2.0 * last).abs() < 0.4 * last)
+    /// The matte for a source's picture, if its background is to go.
+    /// `trouble` is why that can't be done.
+    pub fn find(&mut self, source: &FrameSource, taken: Taken, trouble: &mut Option<String>) -> Found {
+        let Taken { frame, small, before } = taken;
+        let Some(quality) = source.look.cutout.map(|cutout| cutout.quality) else {
+            return Found { frame, matte: None };
+        };
+        for small in before {
+            // Trouble comes back with the picture itself.
+            let _ = self.look(&source.path, small, None, quality);
+        }
+        let matte = frame.as_ref().zip(small).and_then(|(frame, small)| {
+            let matte = self.matte(&source.path, frame, small, source.reversed, quality);
+            matte.map_err(|error| *trouble = Some(error)).ok()
+        });
+        Found { frame, matte }
     }
 
     /// Looks at a picture, unless it was seen. It is first in line after.
-    pub fn look(&mut self, path: &Path, frame: &VideoFrame, wanted: Quality) -> Result<(), String> {
-        let quality = self.quality(wanted);
-        let same = |seen: &Seen| (seen.time - frame.time).abs() < 1e-4 && seen.quality == quality && seen.path == path;
+    /// `frame` is the picture itself, where that is at hand.
+    fn look(
+        &mut self,
+        path: &Path,
+        small: Small,
+        frame: Option<&VideoFrame>,
+        wanted: Quality,
+    ) -> Result<(), String> {
+        let quality = chosen(self.chosen, wanted);
+        let Small { time, size, bgra } = small;
+        let same = |seen: &Seen| (seen.time - time).abs() < 1e-4 && seen.quality == quality && *seen.path == *path;
         if let Some(at) = self.seen.iter().position(same) {
             let seen = self.seen.remove(at).expect("just found");
             self.seen.push_front(seen);
@@ -308,14 +426,15 @@ impl Mattes {
                 none => none.insert(Net::fine()?),
             },
         };
-        let (width, height) = (frame.width as usize, frame.height as usize);
-        let size = looked_at(quality, width, height);
-        let bgra = resized(Pixels { bgra: &frame.bgra, width, height }, size.0, size.1);
-        let near = |seen: &&Seen| {
-            let ago = (seen.time - frame.time).abs();
-            !self.chosen && !seen.borrowed && ago < BORROWS && seen.quality == quality && seen.path == path
+        // Forgotten since: only after something failed.
+        let Some(bgra) = bgra.or_else(|| frame.map(|frame| small_copy(frame, size))) else {
+            return Ok(());
         };
-        let close = |a: &&Seen, b: &&Seen| (a.time - frame.time).abs().total_cmp(&(b.time - frame.time).abs());
+        let near = |seen: &&Seen| {
+            let ago = (seen.time - time).abs();
+            !self.chosen && !seen.borrowed && ago < BORROWS && seen.quality == quality && *seen.path == *path
+        };
+        let close = |a: &&Seen, b: &&Seen| (a.time - time).abs().total_cmp(&(b.time - time).abs());
         let lender = self.seen.iter().filter(near).min_by(close).filter(|seen| hardly_moved(&bgra, seen));
         let borrowed = lender.is_some();
         let raw = match lender {
@@ -325,11 +444,19 @@ impl Mattes {
         #[cfg(test)]
         {
             self.runs += !borrowed as usize;
+            std::thread::sleep(self.pause);
         }
         self.seen.truncate(KEPT - 1);
-        let (path, time) = (path.into(), frame.time);
+        let (path, bgra) = (path.into(), Arc::new(bgra));
         self.seen.push_front(Seen { path, quality, time, size, bgra, raw, borrowed, steady: None });
         Ok(())
+    }
+
+    /// `matte` for a picture nothing was prepared for.
+    #[cfg(test)]
+    pub fn matte_of(&mut self, path: &Path, frame: &VideoFrame, wanted: Quality) -> Result<Kept, String> {
+        let size = looked_at(chosen(self.chosen, wanted), frame.width as usize, frame.height as usize);
+        self.matte(path, frame, Small { time: frame.time, size, bgra: None }, false, wanted)
     }
 
     /// The matte for `frame`, steadied against those shown just before it:
@@ -338,10 +465,11 @@ impl Mattes {
         &mut self,
         path: &Path,
         frame: &VideoFrame,
+        small: Small,
         reversed: bool,
         wanted: Quality,
-    ) -> Result<Matte<'_>, String> {
-        self.look(path, frame, wanted)?;
+    ) -> Result<Kept, String> {
+        self.look(path, small, Some(frame), wanted)?;
         let (first, rest) = self.seen.make_contiguous().split_first_mut().expect("just looked at");
         let size = first.size;
         if first.steady.is_none() {
@@ -355,10 +483,10 @@ impl Mattes {
             before.truncate(NEIGHBORS);
             let mut alpha = steady(first, &before);
             tidy(&mut alpha, &first.bgra, size.0, first.quality);
-            first.steady = Some(alpha);
+            first.steady = Some(Arc::new(alpha));
         }
-        let alpha = first.steady.as_ref().expect("just made");
-        Ok(Matte { alpha, bgra: &first.bgra, width: size.0, height: size.1 })
+        let alpha = first.steady.clone().expect("just made");
+        Ok(Kept { alpha, bgra: first.bgra.clone(), size })
     }
 }
 
@@ -458,11 +586,11 @@ mod tests {
     /// A gray picture, 8 x 8, all of it `raw` person.
     fn seen(time: f64, gray: u8, raw: u8) -> Seen {
         Seen {
-            path: "a.mp4".into(),
+            path: Path::new("a.mp4").into(),
             quality: Quality::Fast,
             time,
             size: (8, 8),
-            bgra: vec![gray; 8 * 8 * 4],
+            bgra: Arc::new(vec![gray; 8 * 8 * 4]),
             raw: vec![raw; 8 * 8],
             borrowed: false,
             steady: None,
@@ -481,14 +609,15 @@ mod tests {
 
     #[test]
     fn only_jumps_look_at_what_was_before() {
-        let mut mattes = Mattes::new(false);
+        let mut looks = Mattes::new(false).looks();
         let path = Path::new("a.mp4");
+        let look = |time, shown| Look { path: path.into(), quality: Quality::Fast, time, shown };
         let mut at = |time: f64, reversed: bool| {
-            let times = mattes.lead_in(path, time, reversed, Quality::Fine);
+            let times = looks.lead_in(path, time, reversed, Quality::Fine);
             for time in &times {
-                mattes.seen.push_front(seen(*time, 0, 0));
+                looks.seen.push_front(look(*time, false));
             }
-            mattes.seen.push_front(Seen { steady: Some(Vec::new()), ..seen(time, 0, 0) });
+            looks.seen.push_front(look(time, true));
             times
         };
         assert_eq!(at(0.0, false), [0.0; 0], "nothing before the start");
@@ -508,11 +637,11 @@ mod tests {
     fn a_picture_borrows_only_where_little_moves() {
         const SIDE: usize = 64;
         let mut before = Seen { size: (SIDE, SIDE), ..seen(1.0, 100, 0) };
-        before.bgra = vec![100; SIDE * SIDE * 4];
+        before.bgra = Arc::new(vec![100; SIDE * SIDE * 4]);
         // A person in the left half.
         before.raw = (0..SIDE * SIDE).map(|at| if at % SIDE < SIDE / 2 { 255 } else { 0 }).collect();
         let with = |columns: std::ops::Range<usize>, value: u8| {
-            let mut bgra = before.bgra.clone();
+            let mut bgra = before.bgra.to_vec();
             for (at, pixel) in bgra.chunks_exact_mut(4).enumerate() {
                 if columns.contains(&(at % SIDE)) && at / SIDE < 20 {
                     pixel.fill(value);
