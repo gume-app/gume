@@ -383,8 +383,14 @@ fn check(job: &ExportJob, output: &OutputOptions) -> Result<(), String> {
 /// model for it isn't here yet. The export would fail: offer
 /// `cutout::spawn_download` first.
 pub fn needs_fine_model(video: &VideoTrack, output: &OutputOptions) -> bool {
+    uses_fine_model(video, output) && !Quality::Fine.is_ready()
+}
+
+/// Whether a clip in this export has its background removed finely, which
+/// takes many times longer than the rest of the work.
+pub fn uses_fine_model(video: &VideoTrack, output: &OutputOptions) -> bool {
     let (start, end) = output.span(video.duration());
-    output.format.has_picture() && !Quality::Fine.is_ready() && video.cuts_out_finely(start, end)
+    output.format.has_picture() && video.cuts_out_finely(start, end)
 }
 
 fn run(
@@ -1110,6 +1116,39 @@ mod tests {
         assert!(r.abs_diff(b) < 12 && g.abs_diff(b) < 12 && b > 10, "gray: {r} {g} {b}");
         let _ = std::fs::remove_file(out);
         let _ = std::fs::remove_file(photo);
+    }
+
+    #[test]
+    fn a_fine_cutout_shows_on_both_sides_of_a_transition() {
+        use crate::cutout::Cutout;
+        use crate::look::Look;
+        use crate::video_track::{Transition, TransitionKind};
+
+        let path = fixture();
+        let info = media::probe(&path).unwrap();
+        let mut video = VideoTrack::default();
+        let id = video.add_media(path, info);
+        video.append(id);
+        video.split_at(1.0);
+        video.split_at(2.0);
+        let clip = |video: &VideoTrack, time| video.clip_at(time).unwrap().clip.id;
+        let (before, middle) = (clip(&video, 0.5), clip(&video, 1.5));
+        let fine = Look {
+            cutout: Some(Cutout { quality: Quality::Fine, ..Cutout::default() }),
+            ..Look::default()
+        };
+        video.set_look(middle, fine);
+        assert!(!video.cuts_out_finely(0.2, 0.9) && !video.cuts_out_finely(2.1, 2.3));
+        // Half a second past each cut.
+        for clip in [before, middle] {
+            video.set_transition(clip, Some(Transition { kind: TransitionKind::Dissolve, duration: 1.0 }));
+        }
+        for (start, end) in [(0.2, 0.7), (0.7, 0.7), (2.1, 2.3), (2.3, 2.3)] {
+            assert!(video.cuts_out_finely(start, end), "{start} to {end}");
+        }
+        for (start, end) in [(0.0, 0.4), (0.4, 0.4), (2.6, 2.8), (2.6, 2.6)] {
+            assert!(!video.cuts_out_finely(start, end), "{start} to {end}");
+        }
     }
 
     #[test]

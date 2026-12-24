@@ -1130,6 +1130,13 @@ impl VideoTrack {
         })
     }
 
+    /// The transition from a main clip to the next, and how long it really
+    /// is: never longer than either.
+    fn transition_between(&self, from: &Clip, to: &Clip) -> Option<(&Transition, f64)> {
+        let transition = self.transitions.get(&from.id)?;
+        Some((transition, transition.duration.min(from.duration).min(to.duration)))
+    }
+
     /// What to show at timeline `time`. A transition holds the outgoing
     /// clip's last frame and the incoming clip's first frame past the cut,
     /// so it never needs media beyond the clips' edges.
@@ -1140,13 +1147,9 @@ impl VideoTrack {
         let placed: Vec<PlacedClip> = self.placed().collect();
         for pair in placed.windows(2) {
             let (from, to) = (&pair[0], &pair[1]);
-            let Some(transition) = self.transitions.get(&from.clip.id) else {
+            let Some((transition, duration)) = self.transition_between(from.clip, to.clip) else {
                 continue;
             };
-            let duration = transition
-                .duration
-                .min(from.clip.duration)
-                .min(to.clip.duration);
             let cut = to.start;
             let begin = cut - duration / 2.0;
             if duration > 0.0 && time >= begin && time < cut + duration / 2.0 {
@@ -1477,10 +1480,19 @@ impl VideoTrack {
         let fine = |look: &Look| look.cutout.is_some_and(|cutout| cutout.quality == Quality::Fine);
         // A single picture is the one at the start.
         let shows = |from: f64, to: f64| (from < end || from <= start) && to >= start;
-        let main = self.placed().filter(|_| !self.main.hidden);
+        let placed: Vec<PlacedClip> = self.placed().filter(|_| !self.main.hidden).collect();
+        // A transition shows both clips on either side of the cut.
+        let beyond = |pair: Option<&[PlacedClip]>| {
+            let transition = pair.and_then(|pair| self.transition_between(pair[0].clip, pair[1].clip));
+            transition.map_or(0.0, |(_, duration)| duration / 2.0)
+        };
+        let main = placed.iter().enumerate().map(|(n, clip)| {
+            let before = beyond(n.checked_sub(1).and_then(|before| placed.get(before..=n)));
+            let after = beyond(placed.get(n..n + 2));
+            (clip.start - before, clip.start + clip.clip.duration + after, &clip.clip.look)
+        });
         let lanes = self.lanes.iter().filter(|lane| lane.kind == LaneKind::Video && !lane.hidden);
-        main.map(|placed| (placed.start, placed.start + placed.clip.duration, &placed.clip.look))
-            .chain(lanes.flat_map(|lane| &lane.clips).map(|clip| (clip.start, clip.end(), &clip.look)))
+        main.chain(lanes.flat_map(|lane| &lane.clips).map(|clip| (clip.start, clip.end(), &clip.look)))
             .any(|(from, to, look)| fine(look) && shows(from, to))
     }
 

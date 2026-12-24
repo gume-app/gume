@@ -10,7 +10,7 @@ use crate::assets::Icon;
 use crate::components::{Button, ButtonSize, Select, SelectOption, dialog, icon_tabs, icon_view, segmented};
 use crate::export::{
     AUDIO_BIT_RATES, ExportFormat, ExportQuality, FRAME_RATES, GIF_FRAME_RATES, GifSize, Resolution, VIDEO_BIT_RATES,
-    OutputOptions, encode_settings, estimated_output_size, needs_fine_model,
+    OutputOptions, encode_settings, estimated_output_size, needs_fine_model, uses_fine_model,
 };
 use crate::panels::{fine_model, format_duration};
 use crate::project::Project;
@@ -62,6 +62,8 @@ impl Shell {
         let source_fps = project.video.frame_rate().round() as u32;
         let marks = project.marked_range();
         let needs_fine = needs_fine_model(&project.video, &output);
+        // One picture takes no time either way.
+        let slow = format != ExportFormat::Png && uses_fine_model(&project.video, &output);
         let video_needs_fine =
             needs_fine_model(&project.video, &OutputOptions { format: ExportFormat::Mp4, ..output });
         let fine = needs_fine.then(|| {
@@ -212,6 +214,7 @@ impl Shell {
             ExportFormat::Png => format!("{} × {}", settings.width, settings.height),
             ExportFormat::M4a | ExportFormat::Wav => format!("Stereo · {length} · about {size}"),
         };
+        let summary = if slow { format!("{summary} · slow (Fine background)") } else { summary };
 
         let notice = codec_notice().filter(|_| format == ExportFormat::Mp4);
         // The tabs stay under the pointer when the kinds below them differ.
@@ -243,7 +246,7 @@ impl Shell {
                     .bg(colors.background)
                     .text_xs()
                     .child(icon_view(Icon::Info, 14., colors.muted_foreground))
-                    .child(summary),
+                    .child(div().flex_1().min_w_0().child(summary)),
             )
             .children(fine)
             .children(notice.map(|notice| {

@@ -3,20 +3,24 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use media::VideoFrame;
-use rten::{Model, ModelOptions, NodeId, OpRegistry, op_registry};
+use rten::{Model, ModelOptions, NodeId, OpRegistry, RunOptions, ThreadPool, op_registry};
 use rten_tensor::NdTensor;
 use rten_tensor::prelude::*;
 
+use super::tidy::tidy;
 use super::{FINE_MODEL_MISSING, Quality};
-use crate::pixels::{Pixels, resample, shrink, spread};
+use crate::pixels::{Pixels, pixel, resample, shrink};
 
 /// MediaPipe's selfie segmentation, Apache-2.0: see `models/README.md`.
 static FAST_MODEL: &[u8] = include_bytes!("../../models/selfie.onnx");
 /// The side of the square the fast model looks at, whatever the shape.
 const FAST_SIDE: usize = 256;
+/// The threads it runs on: with more it is hardly done sooner, and they
+/// spend their time waiting for each other.
+const FAST_THREADS: usize = 2;
 /// About how many pixels the fine model looks at, in the picture's shape.
 const FINE_PIXELS: f64 = 512.0 * 288.0;
 
@@ -28,16 +32,23 @@ const KEPT: usize = 24;
 const REACH: f64 = 0.2;
 /// Against how many of them.
 const NEIGHBORS: usize = 2;
-/// A picture this much later, or any earlier one, was jumped to. Less may
-/// be a slow computer playing, or a fast clip.
-const JUMP: f64 = 0.35;
+/// Pictures at even steps up to this long, in seconds of the file, are a
+/// clip playing fast, or on a slow device.
+const STEP: f64 = 0.5;
 /// How far apart pictures looked at only to steady the next one are.
 const LEAD_IN: f64 = 1.0 / 30.0;
+
+/// In the preview, a picture does with what the network saw in one up to
+/// this long away, in seconds of the file, if hardly anything moved between
+/// them.
+const BORROWS: f64 = 0.1;
 
 /// How much of each pixel is a person, in 255ths, for a whole picture.
 #[derive(Clone, Copy)]
 pub(crate) struct Matte<'a> {
     pub alpha: &'a [u8],
+    /// The picture at the same size.
+    pub bgra: &'a [u8],
     pub width: usize,
     pub height: usize,
 }
@@ -47,6 +58,8 @@ struct Net {
     input: NodeId,
     output: NodeId,
     quality: Quality,
+    /// `None` for as many as there are cores.
+    threads: Option<Arc<ThreadPool>>,
 }
 
 /// Only what the two models are made of, to keep the app small.
@@ -82,12 +95,16 @@ impl Net {
         let (Some(&input), Some(&output)) = (model.input_ids().first(), model.output_ids().first()) else {
             return Err("The background removal model is not what it should be".into());
         };
-        Ok(Self { model, input, output, quality })
+        let threads = (quality == Quality::Fast).then(|| Arc::new(ThreadPool::with_num_threads(FAST_THREADS)));
+        Ok(Self { model, input, output, quality, threads })
     }
 
     fn fast() -> Result<&'static Self, String> {
         static NET: OnceLock<Result<Net, String>> = OnceLock::new();
-        let load = || Self::new(ModelOptions::with_ops(operators()).load_static_slice(FAST_MODEL), Quality::Fast);
+        let load = || {
+            let mut options = ModelOptions::with_ops(operators());
+            Self::new(options.prepack_weights(true).load_static_slice(FAST_MODEL), Quality::Fast)
+        };
         NET.get_or_init(load).as_ref().map_err(Clone::clone)
     }
 
@@ -114,7 +131,11 @@ impl Net {
         let input = NdTensor::from_data([1, 3, seen.height, seen.width], planes);
         let [output] = self
             .model
-            .run_n(vec![(self.input, input.into())], [self.output], None)
+            .run_n(
+                vec![(self.input, input.into())],
+                [self.output],
+                Some(RunOptions::default().with_thread_pool(self.threads.clone())),
+            )
             .map_err(|error| failed(error.to_string()))?;
         let output: rten_tensor::Tensor<f32> = output.try_into().map_err(|_| failed("odd output".into()))?;
         let alpha: Vec<u8> = output.iter().map(|value| (value * 255.0 + 0.5) as u8).collect();
@@ -155,6 +176,8 @@ struct Seen {
     /// What it looked at, to tell what moved.
     bgra: Vec<u8>,
     raw: Vec<u8>,
+    /// `raw` is what the network saw in another picture.
+    borrowed: bool,
     /// The matte in the end, once the picture itself was asked for.
     steady: Option<Vec<u8>>,
 }
@@ -193,14 +216,27 @@ impl Mattes {
         let quality = self.quality(wanted);
         let way = if reversed { -1.0 } else { 1.0 };
         // The picture shown at a moment began a little before it.
-        let same = if reversed { -1.5 * LEAD_IN } else { -1e-3 };
+        let same = if reversed { -0.9 * LEAD_IN } else { -1e-3 };
+        // One already steadied: this very picture, or one just before it. A
+        // picture only looked at to steady others has none before itself.
         let near = |seen: &Seen| {
-            seen.quality == quality && seen.path == path && (same..JUMP).contains(&((time - seen.time) * way))
+            let ago = (time - seen.time) * way;
+            seen.steady.is_some() && (same..REACH).contains(&ago) && seen.quality == quality && seen.path == path
         };
-        if self.seen.iter().any(near) {
+        if self.seen.iter().any(near) || (!self.chosen && self.plays(path, time, way)) {
             return Vec::new();
         }
         (1..=NEIGHBORS).rev().map(|n| time - n as f64 * LEAD_IN * way).filter(|time| *time >= 0.0).collect()
+    }
+
+    /// Whether the last two pictures shown were as far from each other as
+    /// the later one is from `time`: then looking at more would only make
+    /// the preview fall behind.
+    fn plays(&self, path: &Path, time: f64, way: f64) -> bool {
+        let shown = self.seen.iter().filter(|seen| seen.steady.is_some() && seen.path == path);
+        let mut ago: Vec<f64> = shown.map(|seen| (time - seen.time) * way).filter(|ago| *ago > 0.0).collect();
+        ago.sort_by(f64::total_cmp);
+        matches!(ago[..], [last, before, ..] if last < STEP && (before - 2.0 * last).abs() < 0.4 * last)
     }
 
     /// Looks at a picture, unless it was seen. It is first in line after.
@@ -222,13 +258,24 @@ impl Mattes {
         let (width, height) = (frame.width as usize, frame.height as usize);
         let size = looked_at(quality, width, height);
         let bgra = resized(Pixels { bgra: &frame.bgra, width, height }, size.0, size.1);
-        let raw = net.run(Pixels { bgra: &bgra, width: size.0, height: size.1 })?;
+        let near = |seen: &&Seen| {
+            let ago = (seen.time - frame.time).abs();
+            !self.chosen && !seen.borrowed && ago < BORROWS && seen.quality == quality && seen.path == path
+        };
+        let close = |a: &&Seen, b: &&Seen| (a.time - frame.time).abs().total_cmp(&(b.time - frame.time).abs());
+        let lender = self.seen.iter().filter(near).min_by(close).filter(|seen| hardly_moved(&bgra, seen));
+        let borrowed = lender.is_some();
+        let raw = match lender {
+            Some(seen) => seen.raw.clone(),
+            None => net.run(Pixels { bgra: &bgra, width: size.0, height: size.1 })?,
+        };
         #[cfg(test)]
         {
-            self.runs += 1;
+            self.runs += !borrowed as usize;
         }
         self.seen.truncate(KEPT - 1);
-        self.seen.push_front(Seen { path: path.into(), quality, time: frame.time, size, bgra, raw, steady: None });
+        let (path, time) = (path.into(), frame.time);
+        self.seen.push_front(Seen { path, quality, time, size, bgra, raw, borrowed, steady: None });
         Ok(())
     }
 
@@ -253,59 +300,101 @@ impl Mattes {
                 .collect();
             before.sort_by(|a, b| ago(a).total_cmp(&ago(b)));
             before.truncate(NEIGHBORS);
-            first.steady = Some(steady(first, &before));
+            let mut alpha = steady(first, &before);
+            tidy(&mut alpha, &first.bgra, size.0, first.quality);
+            first.steady = Some(alpha);
         }
         let alpha = first.steady.as_ref().expect("just made");
-        Ok(Matte { alpha, width: size.0, height: size.1 })
+        Ok(Matte { alpha, bgra: &first.bgra, width: size.0, height: size.1 })
     }
 }
 
 /// The matte of `now` averaged with those `before` it, where the picture
 /// did not move: only the network changed its mind there.
 fn steady(now: &Seen, before: &[&Seen]) -> Vec<u8> {
-    let width = now.size.0;
-    let still: Vec<Vec<u8>> = before.iter().map(|seen| stillness(now, seen)).collect();
-    let mut out = now.raw.clone();
-    spread(&mut out, width, true, |y, out| {
-        for (x, out) in out.iter_mut().enumerate() {
-            let at = y * width + x;
-            let (mut sum, mut weight) = (*out as u32 * 255, 255);
-            for (seen, still) in before.iter().zip(&still) {
-                sum += seen.raw[at] as u32 * still[at] as u32;
-                weight += still[at] as u32;
-            }
-            *out = ((sum + weight / 2) / weight) as u8;
+    let mut sums: Vec<u32> = now.raw.iter().map(|raw| *raw as u32 * 255).collect();
+    let mut weights = vec![255u32; sums.len()];
+    for seen in before {
+        for (((sum, weight), raw), still) in sums.iter_mut().zip(&mut weights).zip(&seen.raw).zip(stillness(now, seen)) {
+            *sum += *raw as u32 * still as u32;
+            *weight += still as u32;
         }
-    });
-    out
+    }
+    sums.iter().zip(&weights).map(|(sum, weight)| (*sum as f32 / *weight as f32 + 0.5) as u8).collect()
+}
+
+/// Whether what the network saw in a picture is as good for another one,
+/// `bgra`: nowhere did more move than an edge by about a pixel. Inside a
+/// person anything may.
+fn hardly_moved(bgra: &[u8], seen: &Seen) -> bool {
+    const INSIDE: u8 = 250;
+    /// Parts of this side are looked at, and may have so many moving pixels.
+    const PART: usize = 16;
+    const FEW: usize = 24;
+    let width = seen.size.0;
+    let mut moved = vec![0; width.div_ceil(PART)];
+    for (y, line) in seen.raw.chunks_exact(width).enumerate() {
+        if y % PART == 0 {
+            moved.fill(0);
+        }
+        let row = y * width * 4..(y + 1) * width * 4;
+        let pixels = bgra[row.clone()].chunks_exact(4).zip(seen.bgra[row].chunks_exact(4));
+        for (x, (raw, (a, b))) in line.iter().zip(pixels).enumerate() {
+            moved[x / PART] += (*raw < INSIDE && apart(a, b) >= MOVES as i32) as usize;
+        }
+        if moved.iter().any(|moved| *moved > FEW) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Differences between pictures up to the first are noise; from the second
+/// on, something moved.
+const NOISE: usize = 5;
+const MOVES: usize = 14;
+
+/// The most that two pixels differ in a channel: in whole numbers, which
+/// several pixels at once can be done in.
+#[inline(always)]
+fn apart(a: &[u8], b: &[u8]) -> i32 {
+    let (a, b) = (pixel(a, 0) as i32, pixel(b, 0) as i32);
+    let channel = |shift: i32| ((a >> shift & 255) - (b >> shift & 255)).abs();
+    channel(0).max(channel(8)).max(channel(16))
 }
 
 /// How still each pixel is between two pictures: 255 not moving at all, 0
 /// moving.
 fn stillness(a: &Seen, b: &Seen) -> Vec<u8> {
-    /// Differences up to the first are noise; from the second on, movement.
-    const NOISE: i32 = 5;
-    const MOVES: i32 = 14;
+    /// By the sum of the differences of nine pixels.
+    const STILL: [u8; MOVES * 9 + 1] = {
+        let mut still = [255; MOVES * 9 + 1];
+        let mut sum = NOISE * 9;
+        while sum < still.len() {
+            still[sum] = ((MOVES - sum / 9) * 255 / (MOVES - NOISE)) as u8;
+            sum += 1;
+        }
+        still
+    };
     let (width, height) = a.size;
-    let apart: Vec<u8> = a
+    let moved: Vec<u16> = a
         .bgra
         .chunks_exact(4)
         .zip(b.bgra.chunks_exact(4))
-        .map(|(a, b)| (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap_or(0))
+        .map(|(a, b)| apart(a, b) as u16)
         .collect();
-    let mut out = vec![0u8; width * height];
-    spread(&mut out, width, true, |y, out| {
-        let lines = y.saturating_sub(1)..(y + 2).min(height);
-        for (x, out) in out.iter_mut().enumerate() {
-            let columns = x.saturating_sub(1)..(x + 2).min(width);
-            let sum: i32 = lines
-                .clone()
-                .map(|line| apart[line * width + columns.start..line * width + columns.end].iter().map(|&d| d as i32).sum::<i32>())
-                .sum();
-            let moved = sum / (lines.len() * columns.len()) as i32;
-            *out = ((MOVES - moved) * 255 / (MOVES - NOISE)).clamp(0, 255) as u8;
+    // Past the sides, the pixels there once more.
+    let line = |y: usize| &moved[y * width..(y + 1) * width];
+    let mut sums = vec![0; width + 2];
+    let mut out = Vec::with_capacity(width * height);
+    for y in 0..height {
+        let (above, below) = (line(y.saturating_sub(1)), line((y + 1).min(height - 1)));
+        for (((sum, a), b), c) in sums[1..].iter_mut().zip(above).zip(line(y)).zip(below) {
+            *sum = a + b + c;
         }
-    });
+        (sums[0], sums[width + 1]) = (sums[1], sums[width]);
+        out.extend(sums.windows(3).map(|near| STILL[((near[0] + near[1] + near[2]) as usize).min(MOVES * 9)]));
+    }
     out
 }
 
@@ -322,6 +411,7 @@ mod tests {
             size: (8, 8),
             bgra: vec![gray; 8 * 8 * 4],
             raw: vec![raw; 8 * 8],
+            borrowed: false,
             steady: None,
         }
     }
@@ -342,17 +432,46 @@ mod tests {
         let path = Path::new("a.mp4");
         let mut at = |time: f64, reversed: bool| {
             let times = mattes.lead_in(path, time, reversed, Quality::Fine);
-            mattes.seen.push_front(seen(time, 0, 0));
+            for time in &times {
+                mattes.seen.push_front(seen(*time, 0, 0));
+            }
+            mattes.seen.push_front(Seen { steady: Some(Vec::new()), ..seen(time, 0, 0) });
             times
         };
         assert_eq!(at(0.0, false), [0.0; 0], "nothing before the start");
         assert_eq!(at(0.04, false), [0.0; 0], "playing");
         assert_eq!(at(5.0, false), [5.0 - 2.0 * LEAD_IN, 5.0 - LEAD_IN]);
         assert_eq!(at(5.0, false), [0.0; 0], "held");
-        assert_eq!(at(5.2, false), [0.0; 0], "playing slowly");
+        assert_eq!(at(5.1, false), [0.0; 0], "playing slowly");
+        assert_eq!(at(5.35, false).len(), 2, "too far to be steadied by the last");
+        assert_eq!(at(5.35 - LEAD_IN, false).len(), 2, "a step back, to one only looked at");
         assert_eq!(at(3.0, false).len(), 2, "back");
         assert_eq!(at(9.0, true), [9.0 + 2.0 * LEAD_IN, 9.0 + LEAD_IN], "backwards");
         assert_eq!(at(8.96, true), [0.0; 0]);
+        assert_eq!([20.0, 20.4, 20.8, 21.1].map(|time| at(time, false).len()), [2, 2, 0, 0], "playing fast");
+    }
+
+    #[test]
+    fn a_picture_borrows_only_where_little_moves() {
+        const SIDE: usize = 64;
+        let mut before = Seen { size: (SIDE, SIDE), ..seen(1.0, 100, 0) };
+        before.bgra = vec![100; SIDE * SIDE * 4];
+        // A person in the left half.
+        before.raw = (0..SIDE * SIDE).map(|at| if at % SIDE < SIDE / 2 { 255 } else { 0 }).collect();
+        let with = |columns: std::ops::Range<usize>, value: u8| {
+            let mut bgra = before.bgra.clone();
+            for (at, pixel) in bgra.chunks_exact_mut(4).enumerate() {
+                if columns.contains(&(at % SIDE)) && at / SIDE < 20 {
+                    pixel.fill(value);
+                }
+            }
+            hardly_moved(&bgra, &before)
+        };
+        assert!(with(0..SIDE, 105), "noise");
+        assert!(with(0..SIDE / 2, 200), "the person's own shirt");
+        assert!(with(SIDE / 2..SIDE / 2 + 1, 200), "the edge by a pixel");
+        assert!(!with(SIDE / 2..SIDE / 2 + 4, 200), "an arm");
+        assert!(!with(SIDE - 5..SIDE, 200), "someone coming in");
     }
 
     #[test]
