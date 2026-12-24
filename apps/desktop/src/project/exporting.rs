@@ -1,7 +1,7 @@
 //! Writing the timeline to a file.
 
 use super::*;
-use crate::export::{ExportEvent, ExportFormat, ExportJob, OutputOptions};
+use crate::export::{ExportEvent, ExportFormat, ExportJob, OutputOptions, needs_fine_model};
 
 impl Project {
     /// Opens the export window, set to `format` if given.
@@ -52,6 +52,10 @@ impl Project {
     }
 
     fn export_as(&mut self, output: OutputOptions, cx: &mut Context<Self>) {
+        if needs_fine_model(&self.video, &output) {
+            // The window offers the download.
+            return self.open_export(Some(output.format), cx);
+        }
         self.export_dialog = false;
         cx.notify();
         if self.export.is_some() {

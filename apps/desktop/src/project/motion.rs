@@ -54,7 +54,7 @@ impl Project {
         cx.notify();
     }
 
-    fn change_looks(&mut self, clips: &[ClipId], change: impl Fn(&mut Look)) {
+    pub(super) fn change_looks(&mut self, clips: &[ClipId], change: impl Fn(&mut Look)) {
         for clip in clips {
             let at = self.time_in(*clip);
             if let Some(mut look) = self.video.look_at(*clip, at) {

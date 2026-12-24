@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use editor::autocaption::{self, Cue, Language, Quality};
+use editor::cutout::{self, DownloadEvent};
 use editor::export::{
     self, ExportEvent, ExportFormat, ExportJob, ExportOptions, ExportQuality, GifSize, OutputOptions, Resolution,
 };
@@ -67,6 +68,13 @@ struct Download {
     quality: Quality,
 }
 
+/// Of what fine background removal needs.
+struct CutoutDownload {
+    progress: Progress,
+    events: Receiver<DownloadEvent>,
+    quality: cutout::Quality,
+}
+
 /// Clips whose loudness is being measured together, with their files: ids
 /// are reused after undoing an import.
 struct Measuring {
@@ -95,6 +103,7 @@ pub(super) struct Jobs {
     export: Option<Export>,
     captions: Option<Captions>,
     model: Option<Download>,
+    cutout_model: Option<CutoutDownload>,
     measuring: Vec<Measuring>,
     beats: HashMap<MediaId, Beats>,
     /// To tell the user, once.
@@ -110,6 +119,7 @@ impl Jobs {
         self.export.as_ref().is_some_and(|job| job.progress.is_running())
             || self.captions.as_ref().is_some_and(|job| job.progress.is_running())
             || self.model.as_ref().is_some_and(|job| job.progress.is_running())
+            || self.cutout_model.as_ref().is_some_and(|job| job.progress.is_running())
             || !self.measuring.is_empty()
             || self.beats.values().any(|beats| beats.times.is_none())
     }
@@ -120,6 +130,11 @@ fn coded(error: &str) -> String {
     let lower = error.to_lowercase();
     let code = if lower.contains("cancelled") {
         "cancelled"
+    // Its words speak of a download too.
+    } else if error == cutout::FINE_MODEL_MISSING {
+        "fine_model_missing"
+    } else if lower.contains("could not save") {
+        "cannot_save"
     } else if lower.contains("download") {
         "download"
     } else if lower.contains("no sound") {
@@ -161,6 +176,16 @@ impl Session {
                 self.jobs.model = Some(Download { progress, events, quality });
                 json!({})
             }
+            "download_cutout_model" => {
+                if self.jobs.cutout_model.as_ref().is_some_and(|job| job.progress.is_running()) {
+                    return Err(busy());
+                }
+                let quality = command.choice_or("quality", &cutout::Quality::ALL, cutout::Quality::Fine)?;
+                let progress = Progress::default();
+                let events = cutout::spawn_download(quality, progress.cancel.clone());
+                self.jobs.cutout_model = Some(CutoutDownload { progress, events, quality });
+                json!({})
+            }
             "normalize" => self.normalize(command)?,
             "beats" => self.show_beats(command)?,
             "cancel" => {
@@ -168,6 +193,7 @@ impl Session {
                     "export" => self.jobs.export.as_ref().map(|job| &job.progress),
                     "captions" => self.jobs.captions.as_ref().map(|job| &job.progress),
                     "model" => self.jobs.model.as_ref().map(|job| &job.progress),
+                    "cutout_model" => self.jobs.cutout_model.as_ref().map(|job| &job.progress),
                     other => return Err(super::command::unknown("job", other)),
                 };
                 if let Some(progress) = progress {
@@ -181,6 +207,7 @@ impl Session {
                     "export" => self.jobs.export = None,
                     "captions" => self.jobs.captions = None,
                     "model" => self.jobs.model = None,
+                    "cutout_model" => self.jobs.cutout_model = None,
                     other => return Err(super::command::unknown("job", other)),
                 }
                 Value::Null
@@ -194,6 +221,7 @@ impl Session {
     pub(super) fn poll_jobs(&mut self) -> Value {
         self.poll_export();
         self.poll_model();
+        self.poll_cutout_model();
         let changed = [self.poll_captions(), self.poll_loudness(), self.poll_beats()];
         if changed.contains(&true) {
             self.revision += 1;
@@ -216,8 +244,15 @@ impl Session {
                 "done": !job.progress.is_running(), "error": job.progress.error(),
             })
         });
+        let cutout_model = self.jobs.cutout_model.as_ref().map(|job| {
+            json!({
+                "quality": named(&job.quality), "progress": job.progress.fraction,
+                "done": !job.progress.is_running(), "error": job.progress.error(),
+            })
+        });
         json!({
-            "export": export, "captions": captions, "model": model, "busy": self.jobs.is_busy(),
+            "export": export, "captions": captions, "model": model, "cutout_model": cutout_model,
+            "busy": self.jobs.is_busy(),
             "notes": std::mem::take(&mut self.jobs.notes), "revision": self.revision,
         })
     }
@@ -252,6 +287,8 @@ impl Session {
         Ok(json!({
             "bytes": bytes.max(0.0) as u64, "width": settings.width, "height": settings.height,
             "frame_rate": settings.frame_rate,
+            // The export would fail: the app offers the download first.
+            "needs_fine_model": export::needs_fine_model(&self.video, &output),
         }))
     }
 
@@ -392,6 +429,22 @@ impl Session {
                 }
                 Ok(autocaption::Event::Failed(error)) => job.progress.done = Some(Err(coded(&error))),
                 Ok(_) => {}
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => job.progress.done = Some(Err(crashed())),
+            }
+        }
+    }
+
+    fn poll_cutout_model(&mut self) {
+        let Some(job) = &mut self.jobs.cutout_model else { return };
+        while job.progress.is_running() {
+            match job.events.try_recv() {
+                Ok(DownloadEvent::Progress(fraction)) => job.progress.fraction = fraction,
+                Ok(DownloadEvent::Done) => {
+                    job.progress.fraction = 1.0;
+                    job.progress.done = Some(Ok(()));
+                }
+                Ok(DownloadEvent::Failed(error)) => job.progress.done = Some(Err(coded(&error))),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => job.progress.done = Some(Err(crashed())),
             }
@@ -599,4 +652,23 @@ impl Session {
 
 fn crashed() -> String {
     "crashed: it stopped unexpectedly".into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_goes_wrong_with_the_fine_model_has_its_code() {
+        for (error, code) in [
+            (cutout::FINE_MODEL_MISSING, "fine_model_missing"),
+            ("Cancelled", "cancelled"),
+            ("Could not download the background removal model: timeout", "download"),
+            ("Download interrupted: reset", "download"),
+            ("The downloaded background removal model is damaged (checksum mismatch); try again", "download"),
+            ("Could not save the background removal model: No space left on device", "cannot_save"),
+        ] {
+            assert_eq!(coded(error), format!("{code}: {error}"));
+        }
+    }
 }

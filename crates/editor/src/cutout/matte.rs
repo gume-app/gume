@@ -29,8 +29,8 @@ const REACH: f64 = 0.2;
 /// Against how many of them.
 const NEIGHBORS: usize = 2;
 /// A picture this much later, or any earlier one, was jumped to. Less may
-/// be a slow computer playing.
-const JUMP: f64 = 1.0;
+/// be a slow computer playing, or a fast clip.
+const JUMP: f64 = 0.35;
 /// How far apart pictures looked at only to steady the next one are.
 const LEAD_IN: f64 = 1.0 / 30.0;
 
@@ -307,4 +307,61 @@ fn stillness(a: &Seen, b: &Seen) -> Vec<u8> {
         }
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A gray picture, 8 x 8, all of it `raw` person.
+    fn seen(time: f64, gray: u8, raw: u8) -> Seen {
+        Seen {
+            path: "a.mp4".into(),
+            quality: Quality::Fast,
+            time,
+            size: (8, 8),
+            bgra: vec![gray; 8 * 8 * 4],
+            raw: vec![raw; 8 * 8],
+            steady: None,
+        }
+    }
+
+    #[test]
+    fn only_what_stays_still_is_steadied() {
+        let now = seen(1.0, 100, 90);
+        // The network wavers over a still picture.
+        assert_eq!(steady(&now, &[&seen(0.96, 102, 150), &seen(0.92, 99, 120)]), [120; 64]);
+        // Something moved: nothing of what was there stays behind.
+        assert_eq!(steady(&now, &[&seen(0.96, 160, 255)]), [90; 64]);
+        assert_eq!(steady(&now, &[]), [90; 64]);
+    }
+
+    #[test]
+    fn only_jumps_look_at_what_was_before() {
+        let mut mattes = Mattes::new(false);
+        let path = Path::new("a.mp4");
+        let mut at = |time: f64, reversed: bool| {
+            let times = mattes.lead_in(path, time, reversed, Quality::Fine);
+            mattes.seen.push_front(seen(time, 0, 0));
+            times
+        };
+        assert_eq!(at(0.0, false), [0.0; 0], "nothing before the start");
+        assert_eq!(at(0.04, false), [0.0; 0], "playing");
+        assert_eq!(at(5.0, false), [5.0 - 2.0 * LEAD_IN, 5.0 - LEAD_IN]);
+        assert_eq!(at(5.0, false), [0.0; 0], "held");
+        assert_eq!(at(5.2, false), [0.0; 0], "playing slowly");
+        assert_eq!(at(3.0, false).len(), 2, "back");
+        assert_eq!(at(9.0, true), [9.0 + 2.0 * LEAD_IN, 9.0 + LEAD_IN], "backwards");
+        assert_eq!(at(8.96, true), [0.0; 0]);
+    }
+
+    #[test]
+    fn the_fine_model_sees_the_shape_of_the_picture() {
+        assert_eq!(looked_at(Quality::Fine, 1080, 1920), (288, 512));
+        assert_eq!(looked_at(Quality::Fine, 1920, 1080), (512, 288));
+        for (width, height) in [(500, 500), (4000, 100), (3, 900)] {
+            let (w, h) = looked_at(Quality::Fine, width, height);
+            assert!(w % 32 == 0 && h % 32 == 0 && w * h <= 2 * FINE_PIXELS as usize, "{w}x{h}");
+        }
+    }
 }

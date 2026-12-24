@@ -1112,6 +1112,57 @@ mod tests {
         let _ = std::fs::remove_file(photo);
     }
 
+    #[test]
+    fn a_fine_cutout_waits_for_its_model() {
+        use crate::cutout::Cutout;
+        use crate::look::Look;
+        use crate::video_track::{LaneKind, TrackId};
+
+        let path = fixture();
+        let info = media::probe(&path).unwrap();
+        let mut video = VideoTrack::default();
+        let id = video.add_media(path, info);
+        let main = video.append(id).unwrap();
+        let with = |quality| Look { cutout: Some(Cutout { quality, ..Cutout::default() }), ..Look::default() };
+        let output = |range| OutputOptions { range, ..OutputOptions::default() };
+        video.set_look(main, with(Quality::Fast));
+        assert!(!needs_fine_model(&video, &output(None)));
+        // One set to fine, over the end of the main track, and frozen after.
+        let over = video.add_to_lane(LaneKind::Video, id, 2.0).unwrap();
+        video.set_look(over, with(Quality::Fine));
+        assert!(video.cuts_out_finely(0.0, 3.0) && !video.cuts_out_finely(0.0, 1.5));
+        assert!(video.cuts_out_finely(2.5, 2.5), "a single picture");
+        let lane = video.lanes()[0].id;
+        video.set_hidden(TrackId::Lane(lane), true);
+        assert!(!video.cuts_out_finely(0.0, 5.0));
+        video.set_look(main, with(Quality::Fine));
+        let frozen = video.freeze_at(1.0, 1.0).unwrap();
+        assert_eq!(video.look(frozen), Some(with(Quality::Fine)));
+
+        if Quality::Fine.is_ready() {
+            return;
+        }
+        assert!(needs_fine_model(&video, &output(Some((0.0, 0.5)))));
+        let sound = OutputOptions { format: ExportFormat::Wav, ..OutputOptions::default() };
+        assert!(!needs_fine_model(&video, &sound), "sound needs no picture");
+        let out = std::env::temp_dir().join(format!("opencut-fine-{}.mp4", std::process::id()));
+        let job = ExportJob {
+            duration: video.duration(),
+            video,
+            captions: CaptionTrack::default(),
+            texts: CaptionTrack::default(),
+            options: ExportOptions { resolution: Resolution::Source, ..ExportOptions::default() },
+        };
+        let events = spawn(job, out.clone(), Arc::new(AtomicBool::new(false)));
+        let failed = events.iter().find_map(|event| match event {
+            ExportEvent::Failed(error) => Some(error),
+            ExportEvent::Done { .. } => panic!("exported something else"),
+            ExportEvent::Progress(_) => None,
+        });
+        assert_eq!(failed.as_deref(), Some(FINE_MODEL_MISSING));
+        assert!(!out.exists());
+    }
+
     /// Downloads Cisco's codec, so it only runs when asked for:
     /// `cargo test -p opencut-editor openh264 -- --ignored`.
     #[cfg(target_os = "linux")]

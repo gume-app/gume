@@ -26,8 +26,8 @@ pub(crate) use context_menu::{
     ContextMenu, ContextMenuItem, ContextMenuItemVariant, context_menu_trigger,
 };
 pub(crate) use kit::{
-    Tooltip, card, dialog, empty_state, icon_view, menu, menu_item, menu_line, modal, one_line, segmented, switch,
-    switch_row,
+    Tooltip, card, dialog, empty_state, icon_view, menu, menu_item, menu_line, modal, one_line, progress_bar,
+    segmented, switch, switch_row,
 };
 pub(crate) use label::Label;
 pub(crate) use meter::level_meter;
