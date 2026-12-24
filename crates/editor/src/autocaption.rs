@@ -2,15 +2,13 @@
 //! whisper.cpp. The speech model is downloaded once, on first use, from a
 //! pinned upload and checked against its SHA-256.
 
-use std::io::{Read, Write};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use sha2::{Digest, Sha256};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 use crate::captions::{CueText, WordTiming};
+use crate::download::ModelFile;
 use crate::mixer::TrackAudio;
 use crate::video_track::AudioSource;
 
@@ -107,33 +105,28 @@ pub enum Quality {
     Best,
 }
 
-struct Model {
-    file: &'static str,
-    size: u64,
-    sha256: &'static str,
-}
-
 impl Quality {
-    fn model(self) -> Model {
-        match self {
+    fn model(self) -> ModelFile {
+        let (file, size, sha256) = match self {
             // Both multilingual, 8-bit quantized.
-            Self::Fast => Model {
-                file: "ggml-base-q8_0.bin",
-                size: 81_768_585,
-                sha256: "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9",
-            },
-            Self::Better => Model {
-                file: "ggml-small-q8_0.bin",
-                size: 264_464_607,
-                sha256: "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
-            },
+            Self::Fast => (
+                "ggml-base-q8_0.bin",
+                81_768_585,
+                "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9",
+            ),
+            Self::Better => (
+                "ggml-small-q8_0.bin",
+                264_464_607,
+                "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
+            ),
             // Medium, 5-bit: the most accurate, and the slowest.
-            Self::Best => Model {
-                file: "ggml-medium-q5_0.bin",
-                size: 539_212_467,
-                sha256: "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
-            },
-        }
+            Self::Best => (
+                "ggml-medium-q5_0.bin",
+                539_212_467,
+                "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+            ),
+        };
+        ModelFile { what: "speech model", url: format!("{MODEL_BASE_URL}/{file}"), file, size, sha256 }
     }
 
     pub const ALL: [Self; 3] = [Self::Fast, Self::Better, Self::Best];
@@ -148,22 +141,12 @@ impl Quality {
 
     /// The download size in MB, for the prompt.
     pub fn megabytes(self) -> u64 {
-        self.model().size / 1_000_000
+        self.model().megabytes()
     }
 
     pub fn is_downloaded(self) -> bool {
-        let model = self.model();
-        model_path(&model).metadata().is_ok_and(|meta| meta.len() == model.size)
+        self.model().is_downloaded()
     }
-}
-
-/// Where downloaded models live, in the app data folder.
-fn models_dir() -> PathBuf {
-    crate::paths::app_data_dir().join("models")
-}
-
-fn model_path(model: &Model) -> PathBuf {
-    models_dir().join(model.file)
 }
 
 /// Start, end and text, in seconds.
@@ -184,12 +167,7 @@ pub fn spawn_download(quality: Quality, cancel: Arc<AtomicBool>) -> flume::Recei
     std::thread::Builder::new()
         .name("model-download".into())
         .spawn(move || {
-            let model = quality.model();
-            let result = if quality.is_downloaded() {
-                Ok(())
-            } else {
-                download(&model, &model_path(&model), &cancel, &events)
-            };
+            let result = fetch(quality, &cancel, &events);
             let _ = events.send(match result {
                 Ok(()) => Event::Done(Vec::new()),
                 Err(error) => Event::Failed(error),
@@ -231,11 +209,7 @@ fn run(
     if !plan.iter().any(|segment| segment.has_audio) {
         return Err("No sound on the timeline to transcribe".into());
     }
-    let model = quality.model();
-    let path = model_path(&model);
-    if !quality.is_downloaded() {
-        download(&model, &path, cancel, events)?;
-    }
+    fetch(quality, cancel, events)?;
     if cancel.load(Ordering::SeqCst) {
         return Err("Cancelled".into());
     }
@@ -245,7 +219,7 @@ fn run(
     for (plan, part) in listening_parts(plan, duration) {
         parts.push((timeline_audio(plan, part.duration, cancel)?, part));
     }
-    transcribe(&path, &parts, language, cancel, events)
+    transcribe(&quality.model().path(), &parts, language, cancel, events)
 }
 
 /// A stretch to transcribe by itself.
@@ -301,58 +275,14 @@ fn listening_parts(plan: Vec<AudioSource>, duration: f64) -> Vec<(Vec<AudioSourc
     parts
 }
 
-fn download(
-    model: &Model,
-    path: &std::path::Path,
-    cancel: &AtomicBool,
-    events: &flume::Sender<Event>,
-) -> Result<(), String> {
-    std::fs::create_dir_all(path.parent().expect("models dir"))
-        .map_err(|error| format!("Could not create the models folder: {error}"))?;
-    let partial = path.with_extension("part");
-    let url = format!("{MODEL_BASE_URL}/{}", model.file);
-    let response = ureq::get(&url)
-        .call()
-        .map_err(|error| format!("Could not download the speech model: {error}"))?;
-    let mut reader = response.into_body().into_reader();
-    let mut file = std::fs::File::create(&partial)
-        .map_err(|error| format!("Could not save the speech model: {error}"))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0u8; 1 << 16];
-    let mut received: u64 = 0;
-    let mut last_report = 0;
-    loop {
-        if cancel.load(Ordering::SeqCst) {
-            drop(file);
-            let _ = std::fs::remove_file(&partial);
-            return Err("Cancelled".into());
-        }
-        let count = reader
-            .read(&mut buffer)
-            .map_err(|error| format!("Download interrupted: {error}"))?;
-        if count == 0 {
-            break;
-        }
-        hasher.update(&buffer[..count]);
-        file.write_all(&buffer[..count])
-            .map_err(|error| format!("Could not save the speech model: {error}"))?;
-        received += count as u64;
-        if received - last_report > 1 << 20 {
-            last_report = received;
-            let _ = events.send(Event::Downloading(received as f32 / model.size as f32));
-        }
+/// Downloads the model, unless it is there.
+fn fetch(quality: Quality, cancel: &AtomicBool, events: &flume::Sender<Event>) -> Result<(), String> {
+    if quality.is_downloaded() {
+        return Ok(());
     }
-    drop(file);
-    let digest = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    if digest != model.sha256 {
-        let _ = std::fs::remove_file(&partial);
-        return Err("The downloaded speech model is damaged (checksum mismatch); try again".into());
-    }
-    std::fs::rename(&partial, path).map_err(|error| format!("Could not save the speech model: {error}"))
+    quality.model().download(cancel, |fraction| {
+        let _ = events.send(Event::Downloading(fraction));
+    })
 }
 
 /// The timeline's sound as whisper wants it: mono, 16 kHz.
@@ -519,6 +449,8 @@ fn word_timings(text: &str, tokens: &[(Vec<u8>, f64, f64)], (start, end): (f64, 
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     #[test]

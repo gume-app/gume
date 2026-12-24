@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::animation::Animations;
 use crate::captions::Edge;
+use crate::cutout::Quality;
 use crate::effects::Effect;
 use crate::keyframes::{Curve, Keyframes};
 use crate::look::Look;
@@ -1468,6 +1469,19 @@ impl VideoTrack {
                 })
             })
             .collect()
+    }
+
+    /// Whether a clip that shows between two moments has its background
+    /// removed with the fine model.
+    pub(crate) fn cuts_out_finely(&self, start: f64, end: f64) -> bool {
+        let fine = |look: &Look| look.cutout.is_some_and(|cutout| cutout.quality == Quality::Fine);
+        // A single picture is the one at the start.
+        let shows = |from: f64, to: f64| (from < end || from <= start) && to >= start;
+        let main = self.placed().filter(|_| !self.main.hidden);
+        let lanes = self.lanes.iter().filter(|lane| lane.kind == LaneKind::Video && !lane.hidden);
+        main.map(|placed| (placed.start, placed.start + placed.clip.duration, &placed.clip.look))
+            .chain(lanes.flat_map(|lane| &lane.clips).map(|clip| (clip.start, clip.end(), &clip.look)))
+            .any(|(from, to, look)| fine(look) && shows(from, to))
     }
 
     /// The sound of `source` for transcription. A chosen track or clip is

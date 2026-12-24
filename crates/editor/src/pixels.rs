@@ -8,11 +8,13 @@ pub fn for_rows(data: &mut [u8], row: usize, work: impl Fn(usize, &mut [u8]) + S
     spread(data, row, data.len() >= 256 * 256 * 4, work);
 }
 
-fn spread(data: &mut [u8], row: usize, worth_it: bool, work: impl Fn(usize, &mut [u8]) + Sync) {
-    let rows = data.len() / row;
+/// `for_rows` for any kind of picture, where `worth_it` says if threads are.
+/// The last row may be a short one.
+pub(crate) fn spread<T: Send>(data: &mut [T], row: usize, worth_it: bool, work: impl Fn(usize, &mut [T]) + Sync) {
+    let rows = data.len().div_ceil(row);
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
     if threads == 1 || rows == 0 || !worth_it {
-        for (y, line) in data.chunks_exact_mut(row).enumerate() {
+        for (y, line) in data.chunks_mut(row).enumerate() {
             work(y, line);
         }
         return;
@@ -22,7 +24,7 @@ fn spread(data: &mut [u8], row: usize, worth_it: bool, work: impl Fn(usize, &mut
         for (index, part) in data.chunks_mut(share * row).enumerate() {
             let work = &work;
             scope.spawn(move || {
-                for (y, line) in part.chunks_exact_mut(row).enumerate() {
+                for (y, line) in part.chunks_mut(row).enumerate() {
                     work(index * share + y, line);
                 }
             });

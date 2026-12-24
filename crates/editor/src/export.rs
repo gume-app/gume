@@ -12,6 +12,7 @@ use media::{EncodeSettings, Encoder, GifEncoder, Streams, VideoCodec};
 use crate::mixer::TrackAudio;
 use crate::caption_render::CaptionPainter;
 use crate::captions::CaptionTrack;
+use crate::cutout::{FINE_MODEL_MISSING, Quality};
 use crate::record::WavWriter;
 use crate::render::Decoders;
 use crate::video_track::VideoTrack;
@@ -372,7 +373,18 @@ fn check(job: &ExportJob, output: &OutputOptions) -> Result<(), String> {
     if !output.format.has_picture() && !job.video.audio_plan(start).iter().any(heard) {
         return Err("There is no sound to export".into());
     }
+    if needs_fine_model(&job.video, output) {
+        return Err(FINE_MODEL_MISSING.into());
+    }
     Ok(())
+}
+
+/// Whether a clip in this export has its background removed finely and the
+/// model for it isn't here yet. The export would fail: offer
+/// `cutout::spawn_download` first.
+pub fn needs_fine_model(video: &VideoTrack, output: &OutputOptions) -> bool {
+    let (start, end) = output.span(video.duration());
+    output.format.has_picture() && !Quality::Fine.is_ready() && video.cuts_out_finely(start, end)
 }
 
 fn run(
@@ -410,12 +422,16 @@ struct Frames<'a> {
 
 impl<'a> Frames<'a> {
     fn new(job: &'a ExportJob, size: (u32, u32)) -> Self {
-        Self { job, size, decoders: Decoders::new(size, true), painter: CaptionPainter::new() }
+        Self { job, size, decoders: Decoders::new(size, true).with_chosen_cutouts(), painter: CaptionPainter::new() }
     }
 
-    fn at(&mut self, time: f64) -> Vec<u8> {
+    fn at(&mut self, time: f64) -> Result<Vec<u8>, String> {
         let job = self.job;
         let mut canvas = self.decoders.render_with(&job.video.frame_plan(time), &job.video.overlays(time));
+        // Better no file than one with a background left in.
+        if let Some(trouble) = self.decoders.take_trouble() {
+            return Err(trouble);
+        }
         self.painter.draw_at(
             &mut canvas,
             self.size.0,
@@ -423,7 +439,7 @@ impl<'a> Frames<'a> {
             job.captions.active_at(time).chain(job.texts.active_at(time)),
             time,
         );
-        canvas
+        Ok(canvas)
     }
 }
 
@@ -490,7 +506,7 @@ fn write_video(job: &ExportJob, output: &OutputOptions, path: &Path, report: Rep
     for index in 0..count {
         report(index, count)?;
         encoder
-            .write_video(&frames.at(start + index as f64 / fps))
+            .write_video(&frames.at(start + index as f64 / fps)?)
             .map_err(|error| format!("Could not encode video: {error}"))?;
         // Sound up to the end of this frame.
         encoder
@@ -540,7 +556,7 @@ fn write_gif(job: &ExportJob, output: &OutputOptions, path: &Path, report: Repor
     let count = frame_count(end - start, rate as f64);
     for index in 0..count {
         report(index, count)?;
-        gif.write_video(&frames.at(start + index as f64 / rate as f64))
+        gif.write_video(&frames.at(start + index as f64 / rate as f64)?)
             .map_err(|error| format!("Could not encode the GIF: {error}"))?;
     }
     gif.finish().map_err(|error| format!("Could not finish the file: {error}"))?;
@@ -554,7 +570,7 @@ fn write_png(job: &ExportJob, output: &OutputOptions, path: &Path) -> Result<&'s
     if time >= job.duration - 1e-6 {
         time = (job.duration - 1.0 / job.video.frame_rate().max(1.0)).max(0.0);
     }
-    let canvas = Frames::new(job, (settings.width, settings.height)).at(time);
+    let canvas = Frames::new(job, (settings.width, settings.height)).at(time)?;
     media::save_png(path, settings.width, settings.height, &canvas)
         .map_err(|error| format!("Could not save the picture: {error}"))?;
     Ok("png")
