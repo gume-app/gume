@@ -1021,3 +1021,248 @@ fn may_edit(project: &Project, call: &Call) -> Answered<()> {
         None => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::tests::with_clip;
+
+    /// What an assistant and a person do, one call after another.
+    struct Bench {
+        project: Project,
+        assistant: Assistant,
+    }
+
+    impl Bench {
+        /// A minute of talk with two pauses, 10 to 12 s and 30 to 33 s.
+        fn new() -> Self {
+            let mut project = with_clip("/home/someone/secret/talk.mp4");
+            let quiet = |time: f64| (10.0..12.0).contains(&time) || (30.0..33.0).contains(&time);
+            let loud = |n: usize| 0.1 + 0.4 * (n as f32 * 0.7).sin().abs();
+            let peaks = (0..3000).map(|n| if quiet(n as f64 / 50.0) { 0.0005 } else { loud(n) }).collect();
+            project.waveforms.insert(project.video.media()[0].id, Arc::new(peaks));
+            Self { project, assistant: Assistant::new() }
+        }
+
+        fn captioned() -> Self {
+            let mut bench = Self::new();
+            for (at, text) in [(1.0, "ola gente"), (5.0, "pao de queijo"), (20.0, "tchau")] {
+                bench.project.captions.add_text(at, 2.0, text.into(), Default::default(), (0.5, 0.85));
+            }
+            bench.project.captions.clear_selection();
+            bench
+        }
+
+        fn call(&mut self, tool: &str, arguments: Value) -> Answered<Value> {
+            let outcome = self.assistant.prepare(&self.project, tool, arguments)?.run();
+            let (answer, state) = self.assistant.finish(&mut self.project, outcome)?;
+            if let Some(state) = state {
+                self.put(state);
+            }
+            Ok(answer)
+        }
+
+        fn code(&mut self, tool: &str, arguments: Value) -> &'static str {
+            let before = self.project.snapshot();
+            let refused = self.call(tool, arguments).expect_err("should be refused");
+            assert!(before.same_content(&self.project.snapshot()), "{tool} changed something");
+            assert!(!refused.message.is_empty());
+            refused.code
+        }
+
+        fn put(&mut self, state: EditState) {
+            EditState { captions: self.project.captions, texts: self.project.texts, video: self.project.video } = state;
+        }
+
+        fn revision(&mut self) -> Value {
+            self.call("get_project", json!({})).unwrap()["revision"].clone()
+        }
+
+        fn undo(&mut self) {
+            let state = self.project.history.undo(self.project.snapshot()).unwrap();
+            self.put(state);
+        }
+
+        /// The person trims the end by hand.
+        fn persons_edit(&mut self) {
+            let before = self.project.snapshot();
+            self.project.history.record(before);
+            self.project.texts.add_text(2.0, 1.0, "mine".into(), Default::default(), (0.5, 0.5));
+        }
+    }
+
+    #[test]
+    fn a_whole_request_is_done_and_undone_at_once() {
+        let mut bench = Bench::captioned();
+        let before = bench.project.snapshot();
+        let request = "cut the pauses, yellow captions, upright";
+        let preview = bench.call("cut_pauses", json!({"request": request, "preview": true})).unwrap();
+        assert_eq!(preview["count"], 2, "{preview}");
+        assert!(before.same_content(&bench.project.snapshot()));
+
+        let cut = bench.call("cut_pauses", json!({"request": request})).unwrap();
+        let shorter = 60.0 - cut["duration"].as_f64().unwrap();
+        assert!((4.0..5.0).contains(&shorter), "{cut}");
+        assert_eq!(bench.project.captions.captions().len(), 3);
+        bench.call("style_captions", json!({"request": request, "color": "#FFD60A"})).unwrap();
+        assert!(bench.project.captions.captions().iter().all(|item| item.style.color == 0x00FF_D60A));
+        let shape = bench.call("set_format", json!({"request": request, "format": "9:16", "fill": true})).unwrap();
+        assert_eq!(shape["warnings"].as_array().unwrap().len(), 1, "{shape}");
+
+        bench.undo();
+        assert!(before.same_content(&bench.project.snapshot()), "one step");
+        // Undone by the person, it isn't gone on with.
+        let more = json!({"request": request, "format": "1:1", "fill": false});
+        assert_eq!(bench.code("set_format", more), "person_undid");
+        assert!(bench.call("set_format", json!({"request": "square", "format": "1:1", "fill": false})).is_ok());
+    }
+
+    #[test]
+    fn it_takes_back_only_its_own_latest_change() {
+        let mut bench = Bench::captioned();
+        let before = bench.project.snapshot();
+        let format = json!({"request": "upright", "format": "9:16", "fill": false});
+        bench.call("set_format", format.clone()).unwrap();
+        assert_eq!(bench.code("undo_request", json!({"request": "another"})), "project_changed");
+        bench.call("undo_request", json!({"request": "upright"})).unwrap();
+        assert!(before.same_content(&bench.project.snapshot()));
+
+        bench.call("set_format", json!({"request": "again", "format": "9:16", "fill": false})).unwrap();
+        bench.persons_edit();
+        assert_eq!(bench.code("undo_request", json!({"request": "again"})), "project_changed");
+        assert_eq!(bench.project.texts.captions().len(), 1);
+    }
+
+    #[test]
+    fn times_read_before_a_change_are_refused() {
+        let mut bench = Bench::captioned();
+        let revision = bench.revision();
+        assert_eq!(bench.revision(), revision, "the same while nothing changes");
+        let ranges = |revision: &Value| json!({"request": "r", "revision": revision, "ranges": [{"from": 2, "to": 4}]});
+        bench.persons_edit();
+        assert_eq!(bench.code("remove_ranges", ranges(&revision)), "project_changed");
+        let revision = bench.revision();
+        let done = bench.call("remove_ranges", ranges(&revision)).unwrap();
+        assert_eq!(done["duration"], 58.0);
+        // Sent twice, it cuts once.
+        assert_eq!(bench.code("remove_ranges", ranges(&revision)), "project_changed");
+    }
+
+    #[test]
+    fn a_change_by_the_person_meanwhile_wins() {
+        let mut bench = Bench::captioned();
+        let errand = bench.assistant.prepare(&bench.project, "cut_pauses", json!({"request": "r"})).unwrap();
+        bench.persons_edit();
+        let kept = bench.project.snapshot();
+        let refused = bench.assistant.finish(&mut bench.project, errand.run()).err().unwrap();
+        assert_eq!(refused.code, "project_changed");
+        assert!(kept.same_content(&bench.project.snapshot()));
+    }
+
+    #[test]
+    fn wrong_arguments_change_nothing() {
+        let mut bench = Bench::captioned();
+        let revision = bench.revision();
+        let title = |more: Value| {
+            let mut all = json!({"request": "r", "revision": revision, "text": "Hi", "at": 1});
+            all.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            all
+        };
+        for (tool, arguments) in [
+            ("get_project", json!([])),
+            ("get_project", json!({"page": 0})),
+            ("get_project", json!({"page": 9})),
+            ("get_project", json!({"path": "/etc/passwd"})),
+            ("cut_pauses", json!({})),
+            ("cut_pauses", json!({"request": " \u{200b}\n "})),
+            ("cut_pauses", json!({"request": "x".repeat(81)})),
+            ("cut_pauses", json!({"request": "r", "shortest": 0.0})),
+            ("cut_pauses", json!({"request": "r", "keep": -1})),
+            ("cut_pauses", json!({"request": "r", "music_tracks": ["main"]})),
+            ("remove_ranges", json!({"request": "r", "revision": revision, "ranges": []})),
+            ("remove_ranges", json!({"request": "r", "revision": revision, "ranges": [{"from": 3, "to": 3}]})),
+            ("remove_ranges", json!({"request": "r", "revision": revision, "ranges": [{"from": 90, "to": 95}]})),
+            ("style_captions", json!({"request": "r"})),
+            ("style_captions", json!({"request": "r", "color": "red"})),
+            ("style_captions", json!({"request": "r", "bold": true, "ids": []})),
+            ("style_captions", json!({"request": "r", "bold": true, "ids": [999_999]})),
+            ("fix_captions", json!({"request": "r", "changes": [{"id": 999_999, "text": "x"}]})),
+            ("add_title", title(json!({"text": "  "}))),
+            ("add_title", title(json!({"at": 75}))),
+            ("add_title", title(json!({"look": "Nope"}))),
+            ("add_title", title(json!({"file": "/tmp/x"}))),
+            ("set_format", json!({"request": "r", "format": "2:1", "fill": true})),
+        ] {
+            assert_eq!(bench.code(tool, arguments.clone()), "bad_input", "{tool} {arguments}");
+        }
+        assert_eq!(bench.code("save", json!({"path": "/tmp/x"})), "unknown_tool");
+        let mut empty = Bench { project: Project::new(), assistant: Assistant::new() };
+        assert_eq!(empty.code("cut_pauses", json!({"request": "r"})), "needs_person");
+    }
+
+    #[test]
+    fn captions_are_corrected_and_titles_added() {
+        let mut bench = Bench::captioned();
+        let read = bench.call("get_captions", json!({"to": 4, "words": true})).unwrap();
+        let first = &read["captions"][0];
+        assert_eq!((read["captions"].as_array().unwrap().len(), first["words"].as_array().unwrap().len()), (1, 2));
+        let selected = bench.project.captions.captions()[2].id;
+        bench.project.captions.select(selected, SelectMode::Toggle);
+        let fix = json!({"request": "fix", "changes": [{"id": first["id"], "text": "Olá, gente!"}]});
+        bench.call("fix_captions", fix).unwrap();
+        assert_eq!(bench.project.captions.captions()[0].text, "Olá, gente!");
+        let still: Vec<_> = bench.project.captions.selected_captions().map(|item| item.id).collect();
+        assert_eq!(still, [selected], "the person's selection stays");
+
+        let revision = bench.revision();
+        let title = json!({"request": "title", "revision": revision, "text": "Fim", "at": 59, "duration": 5});
+        let added = bench.call("add_title", title).unwrap();
+        assert_eq!((added["warnings"].as_array().unwrap().len(), &added["duration"]), (1, &json!(60.0)));
+        assert_eq!(bench.project.playhead, 59.0);
+    }
+
+    #[test]
+    fn a_locked_track_or_a_sound_not_read_is_said() {
+        let mut bench = Bench::new();
+        let media = bench.project.video.media()[0].id;
+        let peaks = bench.project.waveforms.remove(&media).unwrap();
+        assert_eq!(bench.code("cut_pauses", json!({"request": "r"})), "sound_not_ready");
+        bench.project.unheard.insert(media);
+        let refused = bench.call("cut_pauses", json!({"request": "r"})).unwrap_err();
+        assert!(refused.message.contains("talk.mp4") && refused.message.contains("can't be read"), "{refused:?}");
+        bench.project.waveforms.insert(media, peaks);
+        bench.project.video.set_locked(TrackId::Main, true);
+        assert_eq!(bench.code("cut_pauses", json!({"request": "r"})), "locked_track");
+        assert_eq!(bench.code("set_format", json!({"request": "r", "format": "9:16", "fill": true})), "locked_track");
+    }
+
+    #[test]
+    fn no_folder_or_hidden_mark_goes_out() {
+        let mut bench = Bench::captioned();
+        bench.project.captions.add_text(40.0, 2.0, "a\u{202e}b\u{7}\u{200b}c".into(), Default::default(), (0.5, 0.5));
+        let project = bench.call("get_project", json!({})).unwrap().to_string();
+        assert!(project.contains("talk.mp4") && !project.contains("secret") && !project.contains("someone"), "{project}");
+        let captions = bench.call("get_captions", json!({"from": 39})).unwrap();
+        assert_eq!(captions["captions"][0]["text"], "abc");
+    }
+
+    #[test]
+    fn long_projects_come_in_pages() {
+        let mut bench = Bench::new();
+        for n in 0..1000 {
+            let at = f64::from(n) * 0.05;
+            bench.project.captions.add_text(at, 0.05, format!("caption {n}"), Default::default(), (0.5, 0.8));
+        }
+        let (mut page, mut seen) = (1, HashSet::new());
+        loop {
+            let answer = bench.call("get_captions", json!({"words": true, "page": page})).unwrap();
+            assert!(answer.to_string().chars().count() < 40_000);
+            seen.extend(answer["captions"].as_array().unwrap().iter().map(|item| item["id"].as_u64().unwrap()));
+            if answer["pages"] == page {
+                break;
+            }
+            page += 1;
+        }
+        assert_eq!((seen.len(), page > 1), (1000, true));
+    }
+}

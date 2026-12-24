@@ -371,3 +371,110 @@ impl Project {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::tests::with_clip;
+
+    /// A minute of talk with two pauses, 10 to 12 s and 30 to 33 s.
+    fn talk() -> Project {
+        let mut project = with_clip("talk.mp4");
+        let quiet = |time: f64| (10.0..12.0).contains(&time) || (30.0..33.0).contains(&time);
+        let loud = |n: usize| 0.1 + 0.4 * (n as f32 * 0.7).sin().abs();
+        let peaks = (0..3000).map(|n| if quiet(n as f64 / 50.0) { 0.0005 } else { loud(n) }).collect();
+        project.waveforms.insert(project.video.media()[0].id, Arc::new(peaks));
+        project.pauses.open = true;
+        project
+    }
+
+    /// What the search away from the UI thread does.
+    fn look(project: &mut Project) {
+        let asked = Arc::new(project.listening(project.pauses.music.clone(), project.pauses.options));
+        let found = asked.find();
+        project.pauses.settle(asked, found);
+    }
+
+    #[test]
+    fn pauses_are_shown_then_cut_in_one_step() {
+        let mut project = talk();
+        assert!(!project.pause_report().ready, "still looking");
+        look(&mut project);
+        let report = project.pause_report();
+        assert!(report.ready && report.cuts == 2 && report.words.starts_with("2 pauses, 4."), "{report:?}");
+        let before = project.snapshot();
+        (project.playhead, project.mark_out) = (40.0, Some(20.0));
+        let said = project.take_pauses_out().unwrap();
+        assert!(said.starts_with("Cut 2 pauses"), "{said}");
+        let gone = 60.0 - project.duration();
+        assert!((4.0..5.0).contains(&gone), "{gone}");
+        assert!((project.playhead - (40.0 - gone)).abs() < 0.1, "on the same picture");
+        assert!((18.0..18.6).contains(&project.mark_out.unwrap()));
+        assert!(!project.pauses_open());
+        let back = project.history.undo(project.snapshot()).unwrap();
+        assert!(back.same_content(&before));
+    }
+
+    #[test]
+    fn one_left_in_stays_in() {
+        let mut project = talk();
+        look(&mut project);
+        project.pauses.answer.as_mut().unwrap().found.as_mut().unwrap()[0].kept = true;
+        assert_eq!(project.pause_report().cuts, 1);
+        // Also when the search is made anew, and the clip was moved on.
+        project.pauses.options.keep = 0.1;
+        look(&mut project);
+        let kept = |project: &Project| project.pauses_shown().iter().map(|pause| pause.kept).collect::<Vec<_>>();
+        assert_eq!(kept(&project), [true, false]);
+        let mut state = project.snapshot();
+        state.remove_ranges(&[(0.0, 5.0)], &[]).unwrap();
+        project.video = state.video;
+        look(&mut project);
+        assert_eq!(kept(&project), [true, false]);
+        project.take_pauses_out().unwrap();
+        assert!((55.0 - project.duration() - 2.8).abs() < 0.2, "{}", project.duration());
+    }
+
+    #[test]
+    fn a_timeline_that_changed_is_not_cut() {
+        let mut project = talk();
+        look(&mut project);
+        let clip = project.video.selected().unwrap();
+        project.video.set_speed(clip, 2.0);
+        let now = project.snapshot();
+        assert!(!project.pause_report().ready);
+        assert!(project.take_pauses_out().is_err());
+        assert!(now.same_content(&project.snapshot()));
+        // Nor with other settings than those it was found with.
+        look(&mut project);
+        assert!(project.pause_report().ready);
+        project.pauses.options.shortest = 2.0;
+        assert!(!project.pause_report().ready);
+    }
+
+    #[test]
+    fn why_not_is_said() {
+        let mut project = talk();
+        let media = project.video.media()[0].id;
+        let peaks = project.waveforms.remove(&media).unwrap();
+        look(&mut project);
+        assert!(project.pause_report().words.starts_with("Reading the sound of “talk.mp4”"));
+        project.unheard.insert(media);
+        assert!(project.pause_report().words.contains("can't be read"));
+        project.missing.push(media);
+        assert!(project.pause_report().words.contains("wasn't found"));
+        project.waveforms.insert(media, peaks);
+        project.video.set_locked(TrackId::Main, true);
+        look(&mut project);
+        let report = project.pause_report();
+        assert!(!report.ready && report.words.contains("“Main track” is locked"), "{report:?}");
+    }
+
+    #[test]
+    fn times_move_with_what_was_cut() {
+        let ranges = [(30.0, 33.0), (10.0, 12.0), (11.0, 13.0)];
+        let times = [5.0, 10.0, 11.5, 13.0, 20.0, 31.0, 40.0].map(|time| moved(time, &ranges));
+        assert_eq!(times, [5.0, 10.0, 10.0, 10.0, 17.0, 27.0, 34.0]);
+        assert_eq!((spoken(38.24), spoken(59.97), spoken(125.0)), ("38.2 s".into(), "1 min 0 s".into(), "2 min 5 s".into()));
+    }
+}
