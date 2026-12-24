@@ -10,7 +10,7 @@ use media::{VideoDecoder, VideoFrame};
 use crate::cutout::{self, Mattes};
 use crate::look::{BlendMode, Crop, Look, apply};
 use crate::mask::{Mask, cut_out};
-use crate::pixels::{Pixels, blur, for_rows, lerp, pixel, resample, shrink};
+use crate::pixels::{Pixels, blur, for_rows, lerp, pixel, resample, shrink, spread};
 use crate::video_track::{Background, FramePlan, FrameSource, Overlay, TransitionKind};
 
 /// Open decoders, one per file and side of a transition (so a transition
@@ -25,6 +25,7 @@ pub struct Decoders {
     /// forth between two, and reading a photo again takes long.
     parked: (Size, HashMap<DecoderKey, VideoDecoder>),
     mattes: Mattes,
+    room: cutout::Room,
     /// Why a background could not be removed, until someone asks.
     trouble: Option<String>,
 }
@@ -59,6 +60,7 @@ impl Decoders {
             masks: HashMap::new(),
             parked: ((0, 0), HashMap::new()),
             mattes: Mattes::new(false),
+            room: cutout::Room::default(),
             trouble: None,
         }
     }
@@ -158,7 +160,7 @@ impl Decoders {
             }
         };
         let whole = matches!(source.background, Background::Blur(_)).then(|| small(&frame));
-        cutout::cut_out(&mut frame, matte, &cutout);
+        cutout::cut_out(&mut frame, matte, &cutout, &mut self.room);
         let emptied = whole.map(|whole| emptied(whole, &frame));
         Some((frame, emptied))
     }
@@ -460,7 +462,7 @@ pub fn paste(canvas: &mut [u8], width: u32, height: u32, frame: &VideoFrame, tar
     let (columns, lines) = (span(cx, rx, width), span(cy, ry, height));
     let alpha = (opacity * 256.0).round() as u32;
     let row = width as usize * 4;
-    let pixel = |x: usize, y: usize| pixel(&frame.bgra, y * sw + x);
+    let at = |x: usize, y: usize| pixel(&frame.bgra, y * sw + x);
     let blend = look.blend;
     // Upright at its own size, on whole pixels: no sampling needed.
     let start = (cx - sw as f32 / 2.0, cy - sh as f32 / 2.0);
@@ -469,24 +471,45 @@ pub fn paste(canvas: &mut [u8], width: u32, height: u32, frame: &VideoFrame, tar
         && (step_y.abs() - 1.0).abs() < 1e-6
         && start.0.fract() == 0.0
         && start.1.fract() == 0.0;
-    for_rows(&mut canvas[lines.start * row..lines.end * row], row, |line, out| {
+    let canvas = &mut canvas[lines.start * row..lines.end * row];
+    // Copying alone is done before many threads have started.
+    let threads = match canvas.len() {
+        ..0x4_0000 => 1,
+        length if exact => length.div_ceil(960 * 540 * 4).min(4),
+        _ => 8,
+    };
+    spread(canvas, row, threads, |line, out| {
         let y = lines.start + line;
-        let out = out[columns.start * 4..columns.end * 4].chunks_exact_mut(4);
         if exact {
             let from = y as i64 - start.1 as i64;
             if from < 0 || from >= sh as i64 {
                 return;
             }
             let from = if look.flip_v { sh - 1 - from as usize } else { from as usize };
-            for (x, out) in columns.clone().zip(out) {
-                let at = x as i64 - start.0 as i64;
-                if at >= 0 && at < sw as i64 {
-                    let at = if look.flip_h { sw - 1 - at as usize } else { at as usize };
-                    lay_over(out, pixel(at, from), alpha, blend);
+            // What of the picture's line is on the canvas.
+            let hidden = (-start.0).max(0.0) as usize;
+            let out = &mut out[(start.0.max(0.0) as usize).min(width as usize) * 4..];
+            let line = &frame.bgra[from * sw * 4..(from + 1) * sw * 4];
+            if look.flip_h {
+                for (out, over) in out.chunks_exact_mut(4).zip(line.chunks_exact(4).rev().skip(hidden)) {
+                    lay_over(out, pixel(over, 0), alpha, blend);
+                }
+                return;
+            }
+            // Most of a picture is solid or empty: several pixels at once.
+            for (out, over) in out.chunks_mut(32).zip(line[(hidden * 4).min(line.len())..].chunks(32)) {
+                let solid = over.chunks_exact(4).fold(255, |all, over| all & over[3]) == 255;
+                if solid && alpha == 256 && blend == BlendMode::Normal && out.len() == over.len() {
+                    out.copy_from_slice(over);
+                } else if over.chunks_exact(4).fold(0, |any, over| any | over[3]) > 0 {
+                    for (out, over) in out.chunks_exact_mut(4).zip(over.chunks_exact(4)) {
+                        lay_over(out, pixel(over, 0), alpha, blend);
+                    }
                 }
             }
             return;
         }
+        let out = out[columns.start * 4..columns.end * 4].chunks_exact_mut(4);
         let dy = y as f32 + 0.5 - cy;
         for (x, out) in columns.clone().zip(out) {
             let dx = x as f32 + 0.5 - cx;
@@ -502,8 +525,8 @@ pub fn paste(canvas: &mut [u8], width: u32, height: u32, frame: &VideoFrame, tar
             let (x0, y0) = ((fx >> 8).min(sw - 1), (fy >> 8).min(sh - 1));
             let (x1, y1) = ((x0 + 1).min(sw - 1), (y0 + 1).min(sh - 1));
             let (wx, wy) = ((fx & 255) as u32, (fy & 255) as u32);
-            let top = lerp(pixel(x0, y0), pixel(x1, y0), wx);
-            let bottom = lerp(pixel(x0, y1), pixel(x1, y1), wx);
+            let top = lerp(at(x0, y0), at(x1, y0), wx);
+            let bottom = lerp(at(x0, y1), at(x1, y1), wx);
             lay_over(out, lerp(top, bottom, wy), alpha, blend);
         }
     });

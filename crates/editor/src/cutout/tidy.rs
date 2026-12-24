@@ -1,6 +1,8 @@
 //! What a network gets wrong in ways the matte itself shows: faint ghosts
 //! away from anyone, and people it doubts in the middle.
 
+use std::ops::Range;
+
 use super::Quality;
 use super::refine::box_mean;
 
@@ -63,35 +65,55 @@ fn clear_ghosts(alpha: &mut [u8], width: usize) {
     /// is a person: between them it fades, so as not to blink.
     const GHOST: f32 = 4.0;
     const PERSON: f32 = 16.0;
-    let mut met = vec![false; alpha.len()];
-    let (mut patch, mut next) = (Vec::new(), Vec::new());
-    for start in 0..alpha.len() {
-        if met[start] || alpha[start] <= TRACE {
-            continue;
+    /// A stretch of a line with something in it, and the patch it is of:
+    /// the number of an earlier stretch, or its own.
+    struct Stretch {
+        pixels: Range<usize>,
+        sure: usize,
+        patch: usize,
+    }
+    fn patch_of(stretches: &[Stretch], mut n: usize) -> usize {
+        while stretches[n].patch != n {
+            n = stretches[n].patch;
         }
-        patch.clear();
-        met[start] = true;
-        next.push(start);
-        while let Some(at) = next.pop() {
-            patch.push(at);
-            let x = at % width;
-            let beside = [
-                (x > 0).then(|| at - 1),
-                (x + 1 < width).then_some(at + 1),
-                at.checked_sub(width),
-                Some(at + width).filter(|at| *at < alpha.len()),
-            ];
-            for at in beside.into_iter().flatten() {
-                if !met[at] && alpha[at] > TRACE {
-                    met[at] = true;
-                    next.push(at);
+        n
+    }
+    let mut stretches: Vec<Stretch> = Vec::new();
+    let (mut above, mut line_start) = (0, 0);
+    for line in alpha.chunks_exact(width) {
+        let first = stretches.len();
+        let mut x = 0;
+        while let Some(skipped) = line[x..].iter().position(|alpha| *alpha > TRACE) {
+            let start = x + skipped;
+            let end = line[start..].iter().position(|alpha| *alpha <= TRACE).map_or(width, |length| start + length);
+            x = end;
+            let pixels = line_start + start..line_start + end;
+            let sure = line[start..end].iter().filter(|alpha| **alpha >= SURE).count();
+            let own = stretches.len();
+            stretches.push(Stretch { pixels: pixels.clone(), sure, patch: own });
+            // One patch with whatever it touches in the line above.
+            for n in above..first {
+                let other = &stretches[n].pixels;
+                if other.start + width < pixels.end && pixels.start < other.end + width {
+                    let (a, b) = (patch_of(&stretches, n), patch_of(&stretches, own));
+                    stretches[a.max(b)].patch = a.min(b);
                 }
             }
         }
-        let sure = patch.iter().filter(|at| alpha[**at] >= SURE).count() as f32;
+        (above, line_start) = (first, line_start + width);
+    }
+    // The first of each patch counts for all of it.
+    for n in (0..stretches.len()).rev() {
+        let patch = patch_of(&stretches, n);
+        if patch != n {
+            stretches[patch].sure += stretches[n].sure;
+        }
+    }
+    for (n, stretch) in stretches.iter().enumerate() {
+        let sure = stretches[patch_of(&stretches, n)].sure as f32;
         let kept = ((sure - GHOST) / (PERSON - GHOST)).clamp(0.0, 1.0);
         if kept < 1.0 {
-            patch.iter().for_each(|at| alpha[*at] = (alpha[*at] as f32 * kept) as u8);
+            alpha[stretch.pixels.clone()].iter_mut().for_each(|alpha| *alpha = (*alpha as f32 * kept) as u8);
         }
     }
 }
@@ -103,41 +125,55 @@ fn fill_doubts(alpha: &mut [u8], bgra: &[u8], width: usize) {
     const NEAR: usize = 5;
     const AROUND: usize = 16;
     let height = alpha.len() / width;
-    let mut near: Vec<[f32; 1]> = alpha.iter().map(|alpha| [(*alpha < BEHIND) as u8 as f32]).collect();
-    box_mean(&mut near, width, height, NEAR);
-    // How far from any background, 0 to 1.
-    let inside = |[behind]: &[f32; 1]| (1.0 - behind * 20.0).max(0.0);
     let doubtful = |alpha: u8| (BEHIND..SURE).contains(&alpha);
-    if !alpha.iter().zip(&near).any(|(alpha, near)| doubtful(*alpha) && inside(near) > 0.0) {
+    // How far from any background doubtful pixels are, 0 to 1.
+    let mut inside = vec![0.0f32; alpha.len()];
+    let behind = |y: usize, out: &mut [[f32; 1]]| {
+        out.iter_mut().zip(&alpha[y * width..]).for_each(|(out, alpha)| *out = [(*alpha < BEHIND) as u8 as f32]);
+    };
+    box_mean((width, height), (NEAR, NEAR), 0, &mut inside, 1, behind, |y, near, out| {
+        for ((out, [behind]), alpha) in out.iter_mut().zip(near).zip(&alpha[y * width..]) {
+            *out = if doubtful(*alpha) { (1.0 - behind * 20.0).max(0.0) } else { 0.0 };
+        }
+    });
+    let there = |inside: &f32| *inside > 0.0;
+    let (Some(first), Some(last)) = (inside.iter().position(there), inside.iter().rposition(there)) else {
         return;
-    }
-    let colors = || bgra.chunks_exact(4).map(|pixel| [0, 1, 2].map(|c| pixel[c] as f32));
+    };
+    let color = |at: usize| [0, 1, 2].map(|c| bgra[at * 4 + c] as f32);
     // How much around is surely a person and how much background, each with
     // its colors.
-    let mut around: Vec<[f32; 8]> = alpha
-        .iter()
-        .zip(colors())
-        .map(|(alpha, [b, g, r])| {
-            let (sure, behind) = ((*alpha >= SURE) as u8 as f32, (*alpha < BEHIND) as u8 as f32);
-            [sure, b * sure, g * sure, r * sure, behind, b * behind, g * behind, r * behind]
-        })
-        .collect();
-    box_mean(&mut around, width, height, AROUND);
-    for (((alpha, near), around), color) in alpha.iter_mut().zip(&near).zip(&around).zip(colors()) {
-        if !doubtful(*alpha) {
-            continue;
+    let sides = |y: usize, out: &mut [[f32; 8]]| {
+        for (x, out) in out.iter_mut().enumerate() {
+            let at = y * width + x;
+            let [b, g, r] = color(at);
+            let (sure, behind) = ((alpha[at] >= SURE) as u8 as f32, (alpha[at] < BEHIND) as u8 as f32);
+            *out = [sure, b * sure, g * sure, r * sure, behind, b * behind, g * behind, r * behind];
         }
-        let (sure, behind) = around.split_at(4);
-        let apart = |side: &[f32]| (0..3).map(|c| (color[c] - side[c + 1] / side[0].max(1e-3)).powi(2)).sum::<f32>();
-        let own = if behind[0] < 1e-3 {
-            1.0
-        } else {
-            let (person, behind) = (apart(sure).sqrt(), apart(behind).sqrt());
-            (behind / (person + behind).max(1.0) * 5.0 - 2.0).clamp(0.0, 1.0)
-        };
-        let filled = inside(near) * ((sure[0] - 0.3) / 0.12).clamp(0.0, 1.0) * own;
-        *alpha += ((255 - *alpha) as f32 * filled) as u8;
-    }
+    };
+    let (top, bottom) = (first / width, last / width + 1);
+    let mut filled = vec![0u8; (bottom - top) * width];
+    box_mean((width, height), (AROUND, AROUND), top, &mut filled, 1, sides, |y, around, out| {
+        for (x, (out, around)) in out.iter_mut().zip(around).enumerate() {
+            let at = y * width + x;
+            if inside[at] <= 0.0 {
+                continue;
+            }
+            let color = color(at);
+            let (sure, behind) = around.split_at(4);
+            let apart =
+                |side: &[f32]| (0..3).map(|c| (color[c] - side[c + 1] / side[0].max(1e-3)).powi(2)).sum::<f32>();
+            let own = if behind[0] < 1e-3 {
+                1.0
+            } else {
+                let (person, behind) = (apart(sure).sqrt(), apart(behind).sqrt());
+                (behind / (person + behind).max(1.0) * 5.0 - 2.0).clamp(0.0, 1.0)
+            };
+            let share = inside[at] * ((sure[0] - 0.3) / 0.12).clamp(0.0, 1.0) * own;
+            *out = ((255 - alpha[at]) as f32 * share) as u8;
+        }
+    });
+    alpha[top * width..].iter_mut().zip(filled).for_each(|(alpha, filled)| *alpha += filled);
 }
 
 #[cfg(test)]

@@ -17,7 +17,7 @@ mod refine;
 mod tidy;
 
 pub(crate) use matte::Mattes;
-pub(crate) use refine::cut_out;
+pub(crate) use refine::{Room, cut_out};
 
 /// Why an export with fine background removal can't start yet: offer
 /// [`spawn_download`].
@@ -337,7 +337,7 @@ mod tests {
             let cutout = Cutout { quality, ..Cutout::default() };
             // The steps by themselves.
             let mut decoder = media::VideoDecoder::open(&video, size.0, size.1).unwrap().with_upscale();
-            let mut mattes = Mattes::new(true);
+            let (mut mattes, mut room) = (Mattes::new(true), Room::default());
             let (mut looking, mut cutting) = (Vec::new(), Vec::new());
             for n in 0..count {
                 let mut frame = decoder.frame_at(from + n as f64 / 25.0).unwrap().unwrap();
@@ -345,7 +345,7 @@ mod tests {
                 let matte = mattes.matte(&video, &frame, false, quality).unwrap();
                 looking.push(start.elapsed().as_secs_f64() * 1e3);
                 let start = Instant::now();
-                cut_out(&mut frame, matte, &cutout);
+                cut_out(&mut frame, matte, &cutout, &mut room);
                 cutting.push(start.elapsed().as_secs_f64() * 1e3);
             }
             for times in [&mut looking, &mut cutting] {
@@ -362,6 +362,38 @@ mod tests {
                     media::save_png(&out.join(format!("{name}-{}-{n:02}.png", quality.label())), size.0, size.1, &canvas)
                         .unwrap();
                 }
+            }
+        }
+    }
+
+    /// What the preview spends on a frame, with and without a cut-out:
+    /// `OPENCUT_CUTOUT_VIDEO=clip.webm cargo test --release -p opencut-editor
+    /// preview_times -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn preview_times() {
+        let video = PathBuf::from(std::env::var_os("OPENCUT_CUTOUT_VIDEO").expect("a video"));
+        let info = media::probe(&video).unwrap().video.unwrap();
+        for long in [960, 1280] {
+            let short = long * 9 / 16;
+            let size = if info.width > info.height { (long, short) } else { (short, long) };
+            let mut decoders = [Decoders::new(size, true), Decoders::new(size, true)];
+            let mut spent = [Vec::new(), Vec::new()];
+            // Side by side, so that other programs slow both down alike.
+            for n in 0..150 {
+                for (on, (decoders, spent)) in decoders.iter_mut().zip(&mut spent).enumerate() {
+                    let mut plan = source(&video, 8.0 + n as f64 / 30.0, Cutout::default());
+                    if on == 0 {
+                        plan.look.cutout = None;
+                    }
+                    let start = Instant::now();
+                    decoders.render(&FramePlan::Single(plan));
+                    spent.push(start.elapsed().as_secs_f64() * 1e3);
+                }
+            }
+            for (name, spent) in ["off", "on"].iter().zip(&mut spent) {
+                spent.sort_by(f64::total_cmp);
+                println!("{size:?} {name}: calm {:.1} ms, middle {:.1} ms", spent[15], spent[75]);
             }
         }
     }
