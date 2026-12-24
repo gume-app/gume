@@ -241,7 +241,7 @@ Any edit takes `["coalesce"]` and `["rebase"]`.
 | `freeze` | `at`, `[duration]` | `result: {clip}` |
 | `detach_audio` | `id` | `result: {clip}`, the new sound clip |
 | `set_overlay` | `id`, `[scale]`, `[position]` | |
-| `set_look` * | `id`, `look`, `[at]` | with `at`, keyframed properties get a keyframe there |
+| `set_look` * | `id`, `look`, `[at]` | with `at`, keyframed properties get a keyframe there. `look.cutout` removes the background: see below |
 | `colors_to_all` `background_to_all` | `id` | |
 | `set_effects` | `id`, `effects` | the whole list |
 | `set_animations` | `id`, `animations` | |
@@ -286,21 +286,23 @@ These answer with something else than the state, and change nothing:
 | `catalog` | | every choice there is, and `limits` |
 | `boxes` | `at` | `{"clips":[box], "texts":[box], "captions":[box]}`, lowest first; a box is `{id, x, y, width, height, rotation}`, center and size in fractions of the frame, as things rest: animations don't move it |
 | `find` | `text`, `[match_case]` | `{"found": [{"kind", "id"}]}` |
-| `estimate` | export options | `{"bytes", "width", "height", "frame_rate"}` |
+| `estimate` | export options | `{"bytes", "width", "height", "frame_rate", "needs_fine_model"}`; the last one: this export fails until the fine model is downloaded |
 | `export_srt` | `path` | `{}` |
 | `jobs` | | see below; also brings finished results in |
 
 ### Jobs
 
 `export` (`path` + options), `captions` (`quality`, `language`, `source`: `all`, `main`, or a
-clip or track id), `download_model` (`quality`), `normalize` and `beats` start a thread and return
-at once. `cancel` and `clear` take `job`: `export`, `captions`, `model`. `{"op":"jobs"}`:
+clip or track id), `download_model` (`quality`, for captions), `download_cutout_model`
+(`[quality]`, `Fine` if left out), `normalize` and `beats` start a thread and return at once.
+`cancel` and `clear` take `job`: `export`, `captions`, `model`, `cutout_model`. `{"op":"jobs"}`:
 
 ```jsonc
 {
   "export": {"progress": 0.4, "done": false, "error": null, "path": "/…"},   // null when there is none
   "captions": {"stage": "listening", "progress": 0.4, "done": false, "error": null, "count": 0},  // starting downloading reading listening
   "model": {"quality": "Fast", "progress": 0.4, "done": false, "error": null},
+  "cutout_model": {"quality": "Fine", "progress": 0.4, "done": false, "error": null},
   "busy": true,                 // something is still running, loudness and beats included
   "notes": [{"code": "beats_found", "count": 12}],   // each told once
   "revision": 13                // newer than your state's: ask for the state
@@ -310,6 +312,54 @@ at once. `cancel` and `clear` take `job`: `export`, `captions`, `model`. `{"op":
 Export options, all optional: `format`, `resolution`, `frame_rate` (null: as the video), `quality`,
 `video_bit_rate` (null: from the quality), `audio_bit_rate`, `gif_size`, `gif_frame_rate`,
 `range` (`[start, end]`, null: everything; a `Png` is the frame at the start).
+
+### Removing the background
+
+People stay, the rest becomes see-through: an overlay shows the tracks below, a main-track clip its
+`background`. For any clip with a picture, photos too. The engine does it; **`Editor.kt`, `Model.kt`
+and the panel are still to be written**.
+
+```jsonc
+{"op": "set_look", "id": 5, "look": {"cutout": {}}}                    // on: Fast, edge 0, softness 0.3
+{"op": "set_look", "id": 5, "look": {"cutout": {"quality": "Fine"}}}   // any of the three fields; turns it on too
+{"op": "set_look", "id": 5, "look": {"cutout": {"edge": -0.4}}, "coalesce": "drag 7"}   // a slider
+{"op": "set_look", "id": 5, "look": {"cutout": null}}                  // off
+```
+
+In the state `look.cutout` is there only when it is on, and then whole:
+`{"quality": "Fast", "edge": 0.0, "softness": 0.30000001192092896}`. `edge` goes from -1 (tighter)
+to 1 (looser), `softness` from 0 (crisp) to 1. It has no keyframes, and "colors to all" leaves it out.
+
+The catalog has `cutout_qualities` (as `caption_qualities`: `value`, `label`, `megabytes`,
+`downloaded`; `Fast` is part of the app, with 0 megabytes) and `limits.cutout_edge`,
+`limits.cutout_softness`. Ask for it again once a download ends: `downloaded` changes.
+
+What the panel needs:
+
+- A switch, the two qualities, and sliders for edge and softness, all through `setLook`
+  (`live = true` while dragging, then `endLive()`). Not for clips without a picture.
+- A line saying that **the preview always uses Fast**: with `Fine` only the exported video is finer,
+  and it takes many times longer to export.
+- For `Fine` while not `downloaded`: its size, a download button (`download_cutout_model`), progress
+  and cancel. It can be chosen before it is downloaded: only the export needs it.
+
+Before an export, `estimate` with the same options. If `needs_fine_model`, offer the download instead
+of starting; it looks only at clips seen in the chosen range, and is false for sound-only formats.
+An export started anyway ends with the error `fine_model_missing: ...` and writes nothing: it never
+falls back to Fast by itself.
+
+A download ends with `error` null, or `cancelled` (say nothing), `download` (no connection, or a
+damaged file: nothing is kept, try again) or `cannot_save` (the phone is full). While one runs another
+is `busy`. To stop it send `cancel`, and `clear` once it is `done`. Opening another project stops it too.
+
+In Kotlin:
+
+- `Editor.explain` needs `"fine_model_missing" -> R.string.engine_error_fine_model_missing`; the text
+  is in both languages already. Until then the app shows the engine's English.
+- `Look` needs `cutout`, `Catalog` the qualities and limits, `Estimate` `needsFineModel`, `Jobs`
+  `cutoutModel`.
+- `Editor.clear` takes any other job for `model`: `cutout_model` needs a branch of its own, and
+  reloads the catalog like `model`. `acceptJobs` has to finish it, and `close` to cancel it.
 
 ## Where things are
 

@@ -10,9 +10,9 @@ use crate::assets::Icon;
 use crate::components::{Button, ButtonSize, Select, SelectOption, dialog, icon_tabs, icon_view, segmented};
 use crate::export::{
     AUDIO_BIT_RATES, ExportFormat, ExportQuality, FRAME_RATES, GIF_FRAME_RATES, GifSize, Resolution, VIDEO_BIT_RATES,
-    encode_settings, estimated_output_size,
+    OutputOptions, encode_settings, estimated_output_size, needs_fine_model, uses_fine_model,
 };
-use crate::panels::format_duration;
+use crate::panels::{fine_model, format_duration};
 use crate::project::Project;
 use crate::theme::ActiveTheme;
 
@@ -23,6 +23,9 @@ const KINDS: [(Icon, &str, &[ExportFormat]); 4] = [
     (Icon::Repeat, "GIF", &[ExportFormat::Gif]),
     (Icon::Image, "Picture", &[ExportFormat::Png]),
 ];
+
+/// How tall the box is that offers the fine background removal model.
+const FINE_HEIGHT: f32 = 100.;
 
 /// Credit the H.264 codec's licence asks for, where it is Cisco's.
 fn codec_notice() -> Option<&'static str> {
@@ -58,6 +61,27 @@ impl Shell {
         let bytes = estimated_output_size(&project.video, options, &output, duration);
         let source_fps = project.video.frame_rate().round() as u32;
         let marks = project.marked_range();
+        let needs_fine = needs_fine_model(&project.video, &output);
+        // One picture takes no time either way.
+        let slow = format != ExportFormat::Png && uses_fine_model(&project.video, &output);
+        let video_needs_fine =
+            needs_fine_model(&project.video, &OutputOptions { format: ExportFormat::Mp4, ..output });
+        let fine = needs_fine.then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .justify_between()
+                .h(px(FINE_HEIGHT))
+                .p_3()
+                .rounded(theme.radius)
+                .bg(colors.background)
+                .text_xs()
+                .child(
+                    "Some clips remove the background with Fine quality, and its model isn't on this computer yet. \
+                     Download it, or set those clips to Fast.",
+                )
+                .child(fine_model(&self.project, project, window))
+        });
         let (use_marks, playhead) = (project.export_marks, project.playhead);
         // Until HEVC has been tried, only what surely works.
         let known = project.export_formats.clone();
@@ -190,11 +214,13 @@ impl Shell {
             ExportFormat::Png => format!("{} × {}", settings.width, settings.height),
             ExportFormat::M4a | ExportFormat::Wav => format!("Stereo · {length} · about {size}"),
         };
+        let summary = if slow { format!("{summary} · slow (Fine background)") } else { summary };
 
         let notice = codec_notice().filter(|_| format == ExportFormat::Mp4);
         // The tabs stay under the pointer when the kinds below them differ.
         let missing_rows = video_rows.saturating_sub(rows.len()) as f32 * 36.;
-        let room = missing_rows + if notice.is_none() && codec_notice().is_some() { 30. } else { 0. };
+        let room = missing_rows + if notice.is_none() && codec_notice().is_some() { 30. } else { 0. }
+            + if video_needs_fine && !needs_fine { FINE_HEIGHT + 16. } else { 0. };
 
         let content = div()
             .flex()
@@ -220,8 +246,9 @@ impl Shell {
                     .bg(colors.background)
                     .text_xs()
                     .child(icon_view(Icon::Info, 14., colors.muted_foreground))
-                    .child(summary),
+                    .child(div().flex_1().min_w_0().child(summary)),
             )
+            .children(fine)
             .children(notice.map(|notice| {
                 div().h(px(14.)).text_size(px(10.)).text_color(colors.muted_foreground).child(notice)
             }))
@@ -230,6 +257,7 @@ impl Shell {
                     .with_icon(Icon::Upload)
                     .size(ButtonSize::Large)
                     .full_width()
+                    .disabled(needs_fine)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.with_project(cx, |project, cx| project.export(cx))
                     })),

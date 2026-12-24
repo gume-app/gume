@@ -7,6 +7,7 @@ use editor::autocaption::{Language, Quality};
 use editor::captions::{
     CAPTION_COLORS, CaptionPosition, MAX_FONT_SIZE, MAX_TEXT_SCALE, MIN_FONT_SIZE, MIN_TEXT_SCALE, MIN_WRAP_WIDTH,
 };
+use editor::cutout;
 use editor::effects::EffectKind;
 use editor::export::{
     AUDIO_BIT_RATES, ExportFormat, ExportQuality, FRAME_RATES, GIF_FRAME_RATES, GifSize, Resolution, VIDEO_BIT_RATES,
@@ -52,6 +53,12 @@ pub(super) fn catalog() -> Value {
             "megabytes": quality.megabytes(), "downloaded": quality.is_downloaded(),
         })
     });
+    let cutout_qualities = cutout::Quality::ALL.map(|quality| {
+        json!({
+            "value": named(&quality), "label": quality.label(),
+            "megabytes": quality.megabytes(), "downloaded": quality.is_ready(),
+        })
+    });
     let formats = ExportFormat::ALL.into_iter().filter(|format| format.is_available()).map(|format| {
         json!({
             "value": named(&format), "label": format.label(), "extension": format.extension(),
@@ -83,6 +90,7 @@ pub(super) fn catalog() -> Value {
         "aspects": aspects,
         "languages": languages.to_vec(),
         "caption_qualities": qualities,
+        "cutout_qualities": cutout_qualities,
         "formats": formats.collect::<Vec<_>>(),
         "resolutions": choices(&Resolution::ALL, Resolution::label),
         "export_qualities": choices(&ExportQuality::ALL, ExportQuality::label),
@@ -98,6 +106,8 @@ pub(super) fn catalog() -> Value {
             "fade": [0.0, MAX_FADE],
             "transition": [0.1, MAX_TRANSITION],
             "zoom": [MIN_ZOOM, MAX_ZOOM],
+            "cutout_edge": [-1.0, 1.0],
+            "cutout_softness": [0.0, 1.0],
             "animation": [MIN_ANIMATION, MAX_ANIMATION],
             "overlay_scale": [0.1, 1.0],
             "font_size": [MIN_FONT_SIZE, MAX_FONT_SIZE],

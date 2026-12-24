@@ -155,6 +155,12 @@ impl Preview {
         if self.last_request.is_none() {
             return;
         }
+        if let Some(trouble) = rendered.trouble {
+            self.project.update(cx, |project, cx| {
+                project.status = Some(trouble.into());
+                cx.notify();
+            });
+        }
         let output = self.project.read(cx).video.output_size();
         let across = output.0 as f32 / rendered.frame.width as f32;
         let down = output.1 as f32 / rendered.frame.height as f32;

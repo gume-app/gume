@@ -113,6 +113,10 @@ impl Command {
     /// `current` with the fields given in `name` changed.
     pub fn merged<T: Serialize + DeserializeOwned>(&self, name: &str, current: &T) -> Result<T, Problem> {
         let mut value = serde_json::to_value(current).map_err(|error| bad(error.to_string()))?;
+        // Looks leave this one out when there is none: it can be given all the same.
+        if name == "look" && let Some(fields) = value.as_object_mut() {
+            fields.entry("cutout").or_insert(Value::Null);
+        }
         merge(&mut value, self.value(name)?)?;
         read(value)
     }
@@ -176,6 +180,7 @@ fn first(name: &str) -> Value {
         "key" => serde_json::to_value(ChromaKey { color: KeyColor::Green, strength: 0.5 }),
         "filter" => serde_json::to_value(Filter { kind: FilterKind::Vivid, strength: 1.0 }),
         "mask" => serde_json::to_value(editor::mask::Mask::default()),
+        "cutout" => serde_json::to_value(editor::cutout::Cutout::default()),
         "enter" | "exit" => {
             serde_json::to_value(Animation { kind: AnimationKind::Fade, duration: DEFAULT_ANIMATION })
         }
