@@ -4,7 +4,7 @@ use gpui::{Pixels, Point, px};
 
 use crate::captions::{Caption, CaptionId, CaptionTrack, Edge};
 use crate::project::{DropPlace, Project, TextTrack};
-use crate::video_track::{ClipId, LaneId, LaneKind, MediaId, TrackId};
+use crate::video_track::{ClipId, Heard, LaneId, LaneKind, MediaId, TrackId};
 
 pub(super) const RULER_HEIGHT: f32 = 26.;
 const MAIN_HEIGHT: f32 = 72.;
@@ -255,6 +255,8 @@ pub(super) struct Shown {
     pub source_start: f64,
     pub speed: f64,
     pub reversed: bool,
+    /// Its speed is only the picture's: `VideoTrack::heard` has the sound's.
+    pub picture_only: bool,
     pub frozen: bool,
     pub volume: f32,
     pub fade_in: f64,
@@ -290,6 +292,7 @@ pub(super) fn clips_on(project: &Project, track: TrackId) -> Vec<Shown> {
                 source_start: $clip.source_start,
                 speed: $clip.speed,
                 reversed: $clip.reversed,
+                picture_only: $clip.own_sound.is_some(),
                 frozen: $clip.frozen,
                 volume: $clip.volume,
                 fade_in: $clip.fade_in,
@@ -314,12 +317,7 @@ pub(super) fn clips_on(project: &Project, track: TrackId) -> Vec<Shown> {
     }
 }
 
-pub(super) fn find_clip(project: &Project, id: ClipId) -> Option<Shown> {
-    let track = project.video.track_of(id)?;
-    clips_on(project, track).into_iter().find(|clip| clip.id == id)
-}
-
-/// Whether a clip has sound of its own to fade.
+/// Whether a clip has sound, even if none of it is left where it was cut.
 pub(super) fn is_heard(project: &Project, clip: &Shown) -> bool {
     !clip.frozen
         && project
@@ -369,14 +367,19 @@ fn edge_at(x: f32, from: f32, to: f32) -> Option<Edge> {
     }
 }
 
-/// Where the fades end, as handles: x from the clip's start, and y in it.
-pub(super) fn fade_handles(clip: &Shown, view: &View) -> [f32; 2] {
-    let width = (clip.duration * view.scale) as f32;
-    let at = |fade: f64| (fade * view.scale) as f32;
-    [
-        at(clip.fade_in).max(HANDLE + 6.0),
-        (width - at(clip.fade_out)).min(width - HANDLE - 6.0),
-    ]
+/// Where the fades end, as handles: x from the clip's start. `None` where
+/// too little is heard to hold them.
+pub(super) fn fade_handles(clip: &Shown, heard: &Heard, view: &View) -> Option<[f32; 2]> {
+    let at = |time: f64| (time * view.scale) as f32;
+    let (from, to) = (at(heard.offset), at(heard.end()));
+    // Not under the trim handles.
+    let (first, last) = (HANDLE + 6.0, at(clip.duration) - HANDLE - 6.0);
+    (to - from > 60.0).then(|| {
+        [
+            at(heard.offset + heard.fade(clip.fade_in)).min(to).max(first),
+            at(heard.end() - heard.fade(clip.fade_out)).max(from).min(last),
+        ]
+    })
 }
 
 pub(super) const FADE_Y: f32 = NAME_HEIGHT + 6.;
@@ -425,8 +428,13 @@ pub(super) fn hit(project: &Project, view: &View, rows: &Rows, x: f32, y: f32) -
                 {
                     return Hit::Key(clip.id, at);
                 }
-                if is_heard(project, clip) && (y - row.y - FADE_Y).abs() < 7.0 && clip.duration * view.scale > 60.0 {
-                    for (edge, at) in [Edge::Start, Edge::End].into_iter().zip(fade_handles(clip, view)) {
+                if (y - row.y - FADE_Y).abs() < 7.0
+                    && let Some(handles) = project
+                        .video
+                        .heard(clip.id)
+                        .and_then(|heard| fade_handles(clip, &heard, view))
+                {
+                    for (edge, at) in [Edge::Start, Edge::End].into_iter().zip(handles) {
                         if (from + at - x).abs() < 7.0 {
                             return Hit::Fade(clip.id, edge);
                         }
@@ -761,6 +769,27 @@ mod tests {
             hit(&project, &view, &rows, handle, view.top + row.y + FADE_Y),
             Hit::Fade(sound, Edge::Start)
         );
+    }
+
+    #[test]
+    fn fades_are_held_where_the_sound_is() {
+        let (mut project, [first, ..]) = project();
+        let handles = |project: &Project| {
+            let rows = Rows::new(project, false);
+            let track = project.video.track_of(first).unwrap();
+            let clip = clips_on(project, track).into_iter().find(|clip| clip.id == first).unwrap();
+            fade_handles(&clip, &project.video.heard(first)?, &view(&rows))
+        };
+        project.video.set_fades(first, 0.5, 0.5);
+        let plain = handles(&project).unwrap();
+        // Half as fast: the clip is twice as long, its sound isn't.
+        project.video.set_picture_speed_only(first, true);
+        project.video.set_speed(first, 0.5);
+        assert_eq!(handles(&project), Some(plain));
+        // The end of it is silent.
+        let span = project.video.clip_span(first).unwrap();
+        project.video.trim(first, Edge::Start, (span.1 - span.0) * 0.75);
+        assert_eq!(handles(&project), None);
     }
 
     #[test]

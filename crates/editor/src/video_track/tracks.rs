@@ -259,6 +259,7 @@ impl VideoTrack {
             sound: clip.sound,
             frozen: clip.frozen,
             reversed: clip.reversed,
+            own_sound: clip.own_sound,
             effects: clip.effects,
             animations: clip.animations,
             keyframes: clip.keyframes,
@@ -316,6 +317,7 @@ impl VideoTrack {
                 look,
                 frozen: clip.frozen,
                 reversed: clip.reversed,
+                own_sound: clip.own_sound,
                 effects: clip.effects,
                 animations: clip.animations,
                 keyframes,
@@ -473,6 +475,7 @@ pub(super) mod tests {
             track.set_fit(id, FitMode::Fill);
             track.set_overlay_layout(id, 0.3, (0.0, 0.0));
             track.set_reversed(id, true);
+            track.set_picture_speed_only(id, true);
             track.set_effects(id, vec![Effect::new(crate::effects::EffectKind::Blur)]);
             track.set_background(id, Background::Blur(1.0));
             track.set_transition(id, Some(Transition { kind: TransitionKind::Zoom, duration: 1.0 }));

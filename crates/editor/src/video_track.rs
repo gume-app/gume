@@ -17,9 +17,11 @@ use crate::look::Look;
 use crate::sound::Sound;
 
 mod motion;
+mod own_sound;
 mod selection;
 mod tracks;
 
+pub use own_sound::{Heard, OwnSound};
 pub use selection::CopiedClips;
 pub use tracks::{LaneTarget, MainTrack, TrackId};
 
@@ -64,6 +66,10 @@ pub struct Clip {
     /// Plays the same stretch of media backwards.
     #[serde(default)]
     pub reversed: bool,
+    /// The sound's own place in the media, when the speed is only the
+    /// picture's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_sound: Option<OwnSound>,
     /// Laid on the picture in order.
     #[serde(default)]
     pub effects: Vec<Effect>,
@@ -232,6 +238,10 @@ pub struct LaneClip {
     /// Plays the same stretch of media backwards.
     #[serde(default)]
     pub reversed: bool,
+    /// The sound's own place in the media, when the speed is only the
+    /// picture's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_sound: Option<OwnSound>,
     /// Laid on the picture in order.
     #[serde(default)]
     pub effects: Vec<Effect>,
@@ -263,6 +273,7 @@ impl LaneClip {
             sound: Sound::default(),
             frozen: false,
             reversed: false,
+            own_sound: None,
             effects: Vec::new(),
             animations: Animations::default(),
             keyframes: Keyframes::default(),
@@ -655,6 +666,7 @@ impl VideoTrack {
             look: Look::default(),
             frozen: false,
             reversed: false,
+            own_sound: None,
             effects: Vec::new(),
             animations: Animations::default(),
             keyframes: Keyframes::default(),
@@ -718,6 +730,7 @@ impl VideoTrack {
         let id = self.next_id();
         let left = &mut self.clips[index];
         let rest = left.duration - offset;
+        let sound = own_sound::cut(left.own_sound, left.duration, left.speed, offset);
         let mut right = Clip {
             id,
             source_start: match (left.frozen, left.reversed) {
@@ -726,21 +739,23 @@ impl VideoTrack {
             },
             duration: rest,
             animations: Animations { enter: None, ..left.animations },
+            own_sound: sound.right,
             // The fade-in stays at the start, the fade-out at the end.
-            fade_in: 0.0,
+            fade_in: if sound.ahead { left.fade_in.min(rest / 2.0) } else { 0.0 },
             fade_out: left.fade_out.min((left.duration - offset) / 2.0),
             phase: left.phase + offset,
             ..left.clone()
         };
         right.keyframes.retime(|time| time - offset);
-        right.keyframes.settle(rest, &mut right.look, &mut right.volume);
-        left.keyframes.settle(offset, &mut left.look, &mut left.volume);
+        settle_cut(&mut right.keyframes, rest, &mut right.look, &mut right.volume, right.own_sound.is_some());
+        settle_cut(&mut left.keyframes, offset, &mut left.look, &mut left.volume, left.own_sound.is_some());
         left.animations.exit = None;
         if left.reversed && !left.frozen {
             left.source_start += rest * left.speed;
         }
+        left.own_sound = sound.left;
         left.duration = offset;
-        left.fade_out = 0.0;
+        left.fade_out = if sound.over { left.fade_out.min(offset / 2.0) } else { 0.0 };
         left.fade_in = left.fade_in.min(offset / 2.0);
         let left_id = left.id;
         self.clips.insert(index + 1, right);
@@ -903,6 +918,7 @@ impl VideoTrack {
                 fade_out: 0.0,
                 frozen: true,
                 reversed: false,
+                own_sound: None,
                 look,
                 phase,
                 animations: Animations::default(),
@@ -934,38 +950,41 @@ impl VideoTrack {
         volume > 0.0
             && !frozen
             && !self.is_locked(id)
-            && self.asset(media).is_some_and(|asset| asset.info.has_audio && asset.info.video.is_some())
+            && self.asset(media).is_some_and(|asset| asset.info.video.is_some())
+            && self.heard(id).is_some()
     }
 
     /// Moves a video clip's sound to an audio lane, at the same moment and
     /// with the same trim, speed, volume and fades; the clip goes silent.
+    /// Where only the picture's speed changed, what was heard at its normal
+    /// pace is what moves.
     /// The lane is as muted, ducked and loud as the clip's own.
     /// Selects and returns the new sound clip.
     pub fn detach_audio(&mut self, id: ClipId) -> Option<ClipId> {
         if !self.can_detach_audio(id) {
             return None;
         }
-        let piece = match self.lane_clip(id) {
-            Some((lane, clip)) => Piece::lane(clip, lane),
-            None => Piece::main(&self.placed().find(|placed| placed.clip.id == id)?),
-        };
+        let (piece, heard) = (self.piece(id)?, self.heard(id)?);
+        let start = piece.start + heard.offset;
+        let mut keyframes = Keyframes { volume: piece.volume_keys, ..Keyframes::default() };
+        keyframes.retime(|time| time - heard.offset);
         let sounds = match self.lane_clip(id) {
             Some((lane, _)) => (lane.muted || lane.hidden, lane.duck, lane.volume),
             None => (self.main.muted || self.main.hidden, false, self.main.volume),
         };
-        let lane = self.free_lane(LaneKind::Audio, piece.start, piece.duration, Some(sounds));
+        let lane = self.free_lane(LaneKind::Audio, start, heard.duration, Some(sounds));
         let sound = self.next_id();
         let clips = &mut self.lanes[lane].clips;
         clips.push(LaneClip {
-            source_start: piece.source_start,
+            source_start: heard.source_start,
             volume: piece.volume,
-            speed: piece.speed,
-            fade_in: piece.fade_in,
-            fade_out: piece.fade_out,
+            speed: heard.speed,
+            fade_in: heard.fade(piece.fade_in),
+            fade_out: heard.fade(piece.fade_out),
             sound: piece.sound,
-            reversed: piece.reversed,
-            keyframes: Keyframes { volume: piece.volume_keys, ..Keyframes::default() },
-            ..LaneClip::new(sound, piece.media, piece.start, piece.duration)
+            reversed: heard.reversed,
+            keyframes,
+            ..LaneClip::new(sound, piece.media, start, heard.duration)
         });
         clips.sort_by(|a, b| a.start.total_cmp(&b.start));
         self.set_volume(id, 0.0);
@@ -1037,6 +1056,9 @@ impl VideoTrack {
         if edge == Edge::Start {
             // Keyframes stay on the pictures they were put on.
             clip.keyframes.retime(|time| time + grown);
+            if let Some(sound) = &mut clip.own_sound {
+                sound.grow_start(grown, clip.speed);
+            }
         }
         clip.fade_in = clip.fade_in.min(clip.duration / 2.0);
         clip.fade_out = clip.fade_out.min(clip.duration / 2.0);
@@ -1285,6 +1307,9 @@ impl VideoTrack {
         if edge == Edge::Start {
             clip.start -= grown;
             clip.keyframes.retime(|time| time + grown);
+            if let Some(sound) = &mut clip.own_sound {
+                sound.grow_start(grown, clip.speed);
+            }
         }
         clip.fade_in = clip.fade_in.min(clip.duration / 2.0);
         clip.fade_out = clip.fade_out.min(clip.duration / 2.0);
@@ -1300,13 +1325,15 @@ impl VideoTrack {
         }
         let right_id = self.next_id();
         let rest = clip.duration - offset;
+        let sound = own_sound::cut(clip.own_sound, clip.duration, clip.speed, offset);
         let clips = &mut self.lanes[lane].clips;
         let left = &mut clips[index];
+        left.own_sound = sound.left;
         left.duration = offset;
-        left.fade_out = 0.0;
+        left.fade_out = if sound.over { clip.fade_out.min(offset / 2.0) } else { 0.0 };
         left.fade_in = clip.fade_in.min(offset / 2.0);
         left.animations.exit = None;
-        left.keyframes.settle(offset, &mut left.look, &mut left.volume);
+        settle_cut(&mut left.keyframes, offset, &mut left.look, &mut left.volume, left.own_sound.is_some());
         if clip.reversed && !clip.frozen {
             left.source_start += rest * clip.speed;
         }
@@ -1318,14 +1345,15 @@ impl VideoTrack {
                 _ => clip.source_start,
             },
             duration: rest,
-            fade_in: 0.0,
+            own_sound: sound.right,
+            fade_in: if sound.ahead { clip.fade_in.min(rest / 2.0) } else { 0.0 },
             fade_out: clip.fade_out.min(rest / 2.0),
             animations: Animations { enter: None, ..clip.animations },
             phase: clip.phase + offset,
             ..clip
         };
         right.keyframes.retime(|time| time - offset);
-        right.keyframes.settle(rest, &mut right.look, &mut right.volume);
+        settle_cut(&mut right.keyframes, rest, &mut right.look, &mut right.volume, right.own_sound.is_some());
         clips.insert(index + 1, right);
         self.select(Some(right_id));
         Some(right_id)
@@ -1339,13 +1367,9 @@ impl VideoTrack {
 
     /// The speed and fades of any clip: (speed, fade in, fade out, length).
     pub fn timing(&self, id: ClipId) -> Option<(f64, f64, f64, f64)> {
-        if let Some((_, c)) = self.lane_clip(id) {
-            return Some((c.speed, c.fade_in, c.fade_out, c.duration));
-        }
-        self.clips
-            .iter()
-            .find(|c| c.id == id)
-            .map(|c| (c.speed, c.fade_in, c.fade_out, c.duration))
+        let (piece, heard) = (self.piece(id)?, self.heard(id));
+        let fade = |fade: f64| heard.map_or(fade, |heard| heard.fade(fade));
+        Some((piece.speed, fade(piece.fade_in), fade(piece.fade_out), piece.duration))
     }
 
     /// Changes a clip's speed, keeping the same stretch of media: it gets
@@ -1359,7 +1383,7 @@ impl VideoTrack {
             let (_, after) = self.room(lane, index);
             let clip = &mut self.lanes[lane].clips[index];
             let span = clip.duration * clip.speed;
-            clip.keyframes.retime(|time| time * clip.speed / speed);
+            retime_for_speed(&mut clip.keyframes, clip.speed / speed, clip.own_sound.is_some());
             clip.speed = speed;
             clip.duration = (span / speed).min(after - clip.start).max(MIN_TRIM);
             if clip.reversed {
@@ -1370,27 +1394,11 @@ impl VideoTrack {
             clip.fade_out = clip.fade_out.min(clip.duration / 2.0);
         } else if let Some(clip) = self.clips.iter_mut().find(|c| c.id == id) {
             let span = clip.duration * clip.speed;
-            clip.keyframes.retime(|time| time * clip.speed / speed);
+            retime_for_speed(&mut clip.keyframes, clip.speed / speed, clip.own_sound.is_some());
             clip.speed = speed;
             clip.duration = (span / speed).max(MIN_TRIM);
             clip.fade_in = clip.fade_in.min(clip.duration / 2.0);
             clip.fade_out = clip.fade_out.min(clip.duration / 2.0);
-        }
-    }
-
-    /// Sets a clip's sound fades, each at most half the clip.
-    pub fn set_fades(&mut self, id: ClipId, fade_in: f64, fade_out: f64) {
-        if self.is_locked(id) {
-            return;
-        }
-        let fit = |duration: f64, fade: f64| fade.clamp(0.0, (duration / 2.0).min(MAX_FADE));
-        if let Some((lane, index)) = self.lane_position(id) {
-            let clip = &mut self.lanes[lane].clips[index];
-            clip.fade_in = fit(clip.duration, fade_in);
-            clip.fade_out = fit(clip.duration, fade_out);
-        } else if let Some(clip) = self.clips.iter_mut().find(|c| c.id == id) {
-            clip.fade_in = fit(clip.duration, fade_in);
-            clip.fade_out = fit(clip.duration, fade_out);
         }
     }
 
@@ -1514,19 +1522,13 @@ impl VideoTrack {
                 let lane = self.lanes.iter().find(|l| l.id == lane)?;
                 lane.clips.iter().map(|c| Piece::lane(c, lane)).collect()
             }
-            CaptionSource::Clip(id) => {
-                if let Some((lane, clip)) = self.lane_clip(id) {
-                    vec![Piece::lane(clip, lane)]
-                } else {
-                    vec![Piece::main(&self.placed().find(|p| p.clip.id == id)?)]
-                }
-            }
+            CaptionSource::Clip(id) => vec![self.piece(id)?],
         };
         let start = pieces.iter().map(|p| p.start).fold(f64::INFINITY, f64::min);
         let end = pieces.iter().map(|p| p.start + p.duration).fold(0.0, f64::max);
         let sources: Vec<AudioSource> = pieces
             .into_iter()
-            .filter_map(|piece| {
+            .flat_map(|piece| {
                 // Heard plainly: no fades, ducking or volume.
                 let piece = Piece {
                     volume: 1.0,
@@ -1537,7 +1539,7 @@ impl VideoTrack {
                     volume_keys: Default::default(),
                     ..piece
                 };
-                self.source(&piece, start, true)
+                self.sources(&piece, start, true)
             })
             .collect();
         sources
@@ -1546,15 +1548,15 @@ impl VideoTrack {
             .then_some(TranscriptionPlan { sources, start, end })
     }
 
-    /// `piece` as a sound to mix from timeline `time` on, or `None` if it
+    /// `piece` as sounds to mix from timeline `time` on: what is heard of
+    /// it, then silence for as long as the clip outlasts that. Nothing if it
     /// is over by then. `heard` ignores the volume when deciding if it has
     /// sound (transcription listens to muted clips).
-    fn source(&self, piece: &Piece, time: f64, heard: bool) -> Option<AudioSource> {
-        if piece.start + piece.duration <= time {
-            return None;
-        }
-        let asset = self.asset(piece.media)?;
-        let skip = (time - piece.start).max(0.0);
+    fn sources(&self, piece: &Piece, time: f64, heard: bool) -> Vec<AudioSource> {
+        let end = piece.start + piece.duration;
+        let Some(asset) = self.asset(piece.media).filter(|_| end > time) else {
+            return Vec::new();
+        };
         let level = piece.level * piece.master;
         let mut volume_keys = piece.volume_keys.clone();
         volume_keys.map(|volume| volume * level);
@@ -1563,26 +1565,43 @@ impl VideoTrack {
             [] => volume > 0.0,
             keys => keys.iter().any(|key| key.value > 0.0),
         };
-        // Backwards, what is first heard is the end of its stretch.
-        let into = if piece.reversed { piece.duration - skip } else { skip };
-        Some(AudioSource {
-            path: asset.path.clone(),
-            has_audio: asset.info.has_audio && !piece.silent && (heard || audible),
-            start: (piece.start - time).max(0.0),
-            source_start: piece.source_start + into * piece.speed,
-            duration: piece.duration - skip,
-            volume,
-            volume_keys,
-            master: piece.master,
-            speed: piece.speed,
-            reversed: piece.reversed,
-            fade_in: piece.fade_in,
-            fade_out: piece.fade_out,
-            clip_offset: skip,
-            clip_length: piece.duration,
-            duck: piece.duck,
-            sound: piece.sound,
-        })
+        // A timeline stretch of the clip, from `start` on.
+        let placed = |start: f64, stretch: Heard, has_audio: bool, volume_keys: Curve<f32>| {
+            let skip = (time - start).max(0.0);
+            // Backwards, what is first heard is the end of its stretch.
+            let into = if stretch.reversed { stretch.duration - skip } else { skip };
+            (stretch.duration > skip).then(|| AudioSource {
+                path: asset.path.clone(),
+                has_audio,
+                start: (start - time).max(0.0),
+                source_start: stretch.source_start + into * stretch.speed,
+                duration: stretch.duration - skip,
+                volume,
+                volume_keys,
+                master: piece.master,
+                speed: stretch.speed,
+                reversed: stretch.reversed,
+                fade_in: stretch.fade(piece.fade_in),
+                fade_out: stretch.fade(piece.fade_out),
+                clip_offset: skip,
+                clip_length: stretch.duration,
+                duck: piece.duck,
+                sound: piece.sound,
+            })
+        };
+        let stretch = Heard::new(piece, asset.info.duration);
+        let has_audio = asset.info.has_audio && !piece.silent && (heard || audible);
+        let sound = stretch.and_then(|stretch| {
+            // Fades and keyframes are timed from where the sound starts.
+            volume_keys.retime(|at| at - stretch.offset);
+            placed(piece.start + stretch.offset, stretch, has_audio, volume_keys)
+        });
+        let over = stretch.map_or(0.0, |stretch| stretch.end());
+        let silent = stretch.is_none_or(|stretch| stretch.ends_before(piece.duration)).then(|| {
+            let rest = Heard { offset: over, duration: piece.duration - over, source_start: 0.0, speed: 1.0, reversed: false };
+            placed(piece.start + over, rest, false, Curve::default())
+        });
+        sound.into_iter().chain(silent.flatten()).collect()
     }
 
     /// Every sound to mix from timeline `time` on: the main track, then
@@ -1613,8 +1632,29 @@ impl VideoTrack {
             .map(|piece| Piece { master, ..piece })
             .collect::<Vec<_>>()
             .iter()
-            .filter_map(|piece| self.source(piece, time, false))
+            .flat_map(|piece| self.sources(piece, time, false))
             .collect()
+    }
+}
+
+/// Keeps keyframes on the pictures they were put on as the speed changes;
+/// those of the volume stay where they are with a sound that does.
+fn retime_for_speed(keyframes: &mut Keyframes, by: f64, own_sound: bool) {
+    let volume = own_sound.then(|| keyframes.volume.clone());
+    keyframes.retime(|time| time * by);
+    if let Some(volume) = volume {
+        keyframes.volume = volume;
+    }
+}
+
+/// Drops the keyframes a cut left out of reach. Those of the volume stay
+/// with a sound of its own pace: they are needed again if it goes back to
+/// the picture's.
+fn settle_cut(keyframes: &mut Keyframes, duration: f64, look: &mut Look, volume: &mut f32, own_sound: bool) {
+    let kept = own_sound.then(|| std::mem::take(&mut keyframes.volume));
+    keyframes.settle(duration, look, volume);
+    if let Some(kept) = kept {
+        keyframes.volume = kept;
     }
 }
 
@@ -1637,6 +1677,7 @@ struct Piece {
     duck: bool,
     sound: Sound,
     reversed: bool,
+    own_sound: Option<OwnSound>,
     volume_keys: Curve<f32>,
     /// The volume of its track, and of everything.
     level: f32,
@@ -1660,6 +1701,7 @@ impl Piece {
             duck: false,
             sound: clip.sound,
             reversed: clip.reversed,
+            own_sound: clip.own_sound,
             volume_keys: clip.keyframes.volume.clone(),
             level: 1.0,
             master: 1.0,
@@ -1680,6 +1722,7 @@ impl Piece {
             duck: lane.duck,
             sound: clip.sound,
             reversed: clip.reversed,
+            own_sound: clip.own_sound,
             volume_keys: clip.keyframes.volume.clone(),
             level: 1.0,
             master: 1.0,

@@ -313,6 +313,19 @@ impl Project {
         });
     }
 
+    /// Whether the speed of a clip (and of everything selected with it)
+    /// leaves its sound at the normal pace.
+    pub(crate) fn set_picture_speed_only(&mut self, clip: ClipId, on: bool, cx: &mut Context<Self>) {
+        if self.is_blocked(clip, cx) {
+            return;
+        }
+        self.edit(cx, |project| {
+            for id in project.with_selection(clip) {
+                project.video.set_picture_speed_only(id, on);
+            }
+        });
+    }
+
     /// The clip, or all selected clips when it is one of them: what an
     /// inspector control should change.
     pub(crate) fn with_selection(&self, clip: ClipId) -> Vec<ClipId> {

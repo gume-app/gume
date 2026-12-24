@@ -78,6 +78,12 @@ During a voice-over the timeline and the preview take no touches.
   (a shorter video starts over), and lifts the clip over it. Later clips stay where they are, and it is one undo step.
 - `Timeline.fineClips` follows the engine's `cuts_out_finely`, transitions included: change both.
 
+## Speeding up only the picture
+
+A switch in `SpeedPanel`, for clips with both a picture and a sound (`Clip.canSpeedPictureOnly`). The engine works out what is then
+heard and when (`Clip.ownSound`). The waveform and the fades on the timeline go by `soundStart`, `soundEnd` and `soundSource`, never by
+`sourceTime`, which is the picture's. Where the clip is silent there is no waveform.
+
 ## Files the app keeps
 
 Projects are saved when the app is left or closed, every 30 seconds while editing (a new one within 2 seconds of having something in it), and before an

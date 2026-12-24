@@ -13,7 +13,7 @@ use crate::captions::Edge;
 use crate::components::{NumberField, Section, SliderDrag, slider, switch_row};
 use crate::keyframes::Property;
 use crate::project::Project;
-use crate::video_track::{ClipId, LaneKind, MAX_FADE, MAX_SPEED, MAX_VOLUME, MIN_SPEED, TrackId};
+use crate::video_track::{ClipId, LaneKind, MAX_SPEED, MAX_VOLUME, MIN_SPEED, TrackId};
 use editor::sound::{Equalizer, Sound, VoiceEffect};
 
 /// Hears a change of timing while playing, once a slider rests.
@@ -32,8 +32,7 @@ pub(super) fn sections(page: Page, clips: &Clips, window: &mut Window) -> Vec<An
     let spare = || keys_room(page, one);
 
     let timing = |id| project.video.timing(id);
-    let longest = clips.sounds.iter().filter_map(|id| timing(*id)).map(|(.., length)| length).fold(0.0, f64::max);
-    let longest = (longest / 2.0).min(MAX_FADE) as f32;
+    let longest = clips.sounds.iter().map(|id| project.video.longest_fade(*id)).fold(0.0, f64::max) as f32;
     let fade = |key, name, value, out: bool| {
         page.slider((key, id), name, value, range(0., longest.clamp(0.1, 3.), 0.), spare(), window, |row| {
             row.decimals(1).unit(" s").limits(0., longest).on_change(page.live(
@@ -222,6 +221,29 @@ fn set_speed(project: &mut Project, clip: ClipId, speed: f64, begins: bool, stre
     heard(project, clip, cx);
 }
 
+/// Back to normal speed, sound and picture in step.
+fn normal_speed(project: &mut Project, clip: ClipId, stretches: &Stretches, cx: &mut Context<Project>) {
+    set_speed(project, clip, 1.0, true, stretches, cx);
+    for id in project.with_selection(clip) {
+        project.video.rejoin_sound(id);
+    }
+    heard(project, clip, cx);
+}
+
+/// What becomes of the sound of a clip `length` long whose speed is only the
+/// picture's.
+fn own_pace(project: &Project, clip: ClipId, length: f64) -> String {
+    let normal = project.video.timing(clip).is_some_and(|(speed, ..)| speed == 1.0);
+    if normal && !project.video.is_reversed(clip) && !project.video.is_sound_in_step(clip) {
+        return "The sound is out of step with the picture: turn this off to line them up.".into();
+    }
+    match project.video.heard(clip).map(|heard| heard.end()) {
+        None => "No sound is left in this part.".into(),
+        Some(end) if end < length - 0.05 => format!("The sound keeps its normal pace and ends at {end:.1} s."),
+        Some(_) => "The sound keeps its normal pace.".into(),
+    }
+}
+
 const SPEEDS: [f64; 6] = [0.25, 0.5, 1.0, 1.5, 2.0, 4.0];
 
 pub(super) fn speed(
@@ -241,7 +263,8 @@ pub(super) fn speed(
             set_speed(project, id, speed, begins, &stretches, cx)
         }
     };
-    let (slide, typed, preset, normal) = (change(stretches), change(stretches), change(stretches), change(stretches));
+    let (slide, typed, preset) = (change(stretches), change(stretches), change(stretches));
+    let (normal, normal_chip) = (stretches.clone(), stretches.clone());
     // Twice as fast is as far from normal as half as fast.
     let ends = range(MIN_SPEED.log2() as f32, MAX_SPEED.log2() as f32, 0.);
     let row = page
@@ -265,21 +288,40 @@ pub(super) fn speed(
                     typed(project, (value as f64 * 100.0).round() / 100.0, begins, cx)
                 })),
         );
+    let both: Vec<ClipId> = moving.iter().copied().filter(|id| project.video.can_speed_picture_only(*id)).collect();
+    let picture_only = shared(&both, |id| Some(project.video.is_picture_speed_only(id))) == Some(true);
+    let apart = both.iter().any(|id| project.video.is_picture_speed_only(*id) && !project.video.is_reversed(*id));
     let length = project.video.timing(id).map(|(.., length)| length).filter(|_| clips.all.len() == 1);
+    let lasts = length.map(|length| {
+        let sound = if picture_only { own_pace(project, id, length) } else { "Voices keep their pitch.".into() };
+        note(format!("Lasts {length:.1} s now. {sound}"), window)
+    });
     let mut sections = vec![
         Section::new("inspector-speed", "Speed")
-            .action(reset("reset-speed", "Normal speed", now != Some(1.0)).on_click(
-                page.click(move |project, cx| normal(project, 1.0, true, cx)),
+            .action(reset("reset-speed", "Normal speed", now != Some(1.0) || apart).on_click(
+                page.click(move |project, cx| normal_speed(project, id, &normal, cx)),
             ))
             .child(page.chips(
                 "speeds",
                 SPEEDS.map(|speed| Chip::new(format!("{speed}x"), None)).into(),
                 now.and_then(|now| SPEEDS.iter().position(|speed| (speed - now).abs() < 1e-6)),
                 window,
-                move |project, index, cx| preset(project, SPEEDS[index], true, cx),
+                move |project, index, cx| match SPEEDS[index] {
+                    1.0 => normal_speed(project, id, &normal_chip, cx),
+                    speed => preset(project, speed, true, cx),
+                },
             ))
             .child(row)
-            .children(length.map(|length| note(format!("Lasts {length:.1} s now. Voices keep their pitch."), window)))
+            .children((!both.is_empty()).then(|| {
+                switch_row(
+                    "picture-speed",
+                    "Only the picture",
+                    picture_only,
+                    window,
+                    page.toggle(move |project, on, cx| project.set_picture_speed_only(id, on, cx)),
+                )
+            }))
+            .children(lasts)
             .into_any_element(),
         Section::new("inspector-direction", "Direction")
             .child(switch_row(

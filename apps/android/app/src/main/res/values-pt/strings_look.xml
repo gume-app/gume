@@ -130,6 +130,9 @@
     <string name="look_speed_hint">A voz mantém o tom; o clipe fica mais curto quando acelera.</string>
     <string name="look_speed_lasts">Dura %1$.1f s agora. A voz mantém o tom.</string>
     <string name="look_speed_held">Uma foto ou quadro congelado não tem velocidade</string>
+    <string name="look_speed_picture">Acelerar só a imagem</string>
+    <string name="look_speed_picture_hint">O som continua no ritmo normal: um clipe mais rápido corta o final dele, um mais lento termina em silêncio.</string>
+    <string name="look_speed_picture_apart">O som está fora de sincronia com a imagem. Desligue esta opção para alinhar os dois.</string>
     <string name="look_reverse">Tocar de trás para frente</string>
     <plurals name="look_title_clips">
         <item quantity="one">%1$s, %2$d clipe</item>

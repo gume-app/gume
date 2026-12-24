@@ -684,8 +684,18 @@ class Editor(private val context: Context, scope: CoroutineScope) {
     /** Drops the selected main-track clips side by side with [id], one of them, before this one of those that stay. */
     fun dropSelectionAt(id: Long, index: Int) { edit("drop_selection", "id" to id, "index" to index) }
 
+    /** Back to normal speed, with sound and picture in step. */
+    fun setNormalSpeed(id: Long, together: Boolean = false) {
+        edit("speed", "id" to id, "value" to 1.0, "rejoin" to true, "together" to together)
+    }
+
     fun setSpeed(id: Long, speed: Double, together: Boolean = false, live: Boolean = false) =
         slide(live, "speed", "id" to id, "value" to speed, "together" to together, total = true)
+
+    /** Whether the speed is only the picture's: the sound then keeps its normal pace. */
+    fun setPictureSpeed(id: Long, on: Boolean, together: Boolean = false) {
+        edit("picture_speed", "id" to id, "on" to on, "together" to together)
+    }
 
     fun setFades(id: Long, fadeIn: Double, fadeOut: Double, live: Boolean = false) =
         slide(live, "fades", "id" to id, "in" to fadeIn, "out" to fadeOut)

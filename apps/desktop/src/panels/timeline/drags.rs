@@ -7,7 +7,7 @@ use gpui::{Context, CursorStyle, MouseDownEvent, Pixels, Point, SharedString, Wi
 
 use super::paint::Scene;
 use super::scene::{self, Rect, Shift};
-use super::view::{self, Hit, RULER_HEIGHT, Row, RowKind, Shown, Target, View, clips_on, find_clip, is_free, snap};
+use super::view::{self, Hit, RULER_HEIGHT, Row, RowKind, Shown, Target, View, clips_on, is_free, snap};
 use super::{Timeline, edge_name};
 use crate::captions::{CaptionId, Edge, SelectMode, format_timestamp};
 use crate::project::{DropPlace, Marquee, Project, TextTrack};
@@ -143,6 +143,11 @@ impl Drag {
                 DragKind::Pan | DragKind::Across | DragKind::Down | DragKind::Lane(_)
             )
     }
+}
+
+/// How long a clip's sound fades in and out.
+fn fades(project: &Project, clip: ClipId) -> Option<(f64, f64)> {
+    project.video.timing(clip).map(|(_, fade_in, fade_out, _)| (fade_in, fade_out))
 }
 
 /// Which way to drag what was pressed: one clip, or clips that share a lane,
@@ -322,13 +327,10 @@ impl Timeline {
                 .track(track)
                 .get(id)
                 .map_or(0.0, |item| if edge == Edge::Start { item.start } else { item.end }),
-            DragKind::Fade(id, edge) => find_clip(project, id).map_or(0.0, |clip| {
-                if edge == Edge::Start {
-                    clip.fade_in
-                } else {
-                    clip.fade_out
-                }
-            }),
+            DragKind::Fade(id, edge) => {
+                let (fade_in, fade_out) = fades(project, id).unwrap_or_default();
+                if edge == Edge::Start { fade_in } else { fade_out }
+            }
             DragKind::Key(_, at) => at,
             DragKind::Mark(edge) => project
                 .marked_range()
@@ -531,7 +533,7 @@ impl Timeline {
                 drag.snapped = snapped;
             }),
             DragKind::Fade(id, edge) => project.update(cx, |project, cx| {
-                let Some(clip) = find_clip(project, id) else {
+                let Some(before) = fades(project, id) else {
                     return;
                 };
                 let long = if edge == Edge::Start {
@@ -542,18 +544,13 @@ impl Timeline {
                 // Short ones are most likely meant to go.
                 let long = if long < view.seconds(6.0) { 0.0 } else { long };
                 let (fade_in, fade_out) = if edge == Edge::Start {
-                    (long, clip.fade_out)
+                    (long, before.1)
                 } else {
-                    (clip.fade_in, long)
+                    (before.0, long)
                 };
                 project.video.set_fades(id, fade_in, fade_out);
-                let now = find_clip(project, id).map_or(0.0, |clip| {
-                    if edge == Edge::Start {
-                        clip.fade_in
-                    } else {
-                        clip.fade_out
-                    }
-                });
+                let (fade_in, fade_out) = fades(project, id).unwrap_or_default();
+                let now = if edge == Edge::Start { fade_in } else { fade_out };
                 drag.note = Some(format!("{} {now:.1} s", edge_name(edge)).into());
                 cx.notify();
             }),

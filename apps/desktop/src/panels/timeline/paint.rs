@@ -381,11 +381,12 @@ impl Painter<'_> {
         self.window.paint_path(path, color);
     }
 
-    /// Darkens the ends while the sound comes in or goes out.
+    /// Darkens where the sound comes in or goes out.
     fn fades(&mut self, block: &Block) {
-        let Rect { x, y, width, height } = block.rect;
+        let Rect { x, y, height, .. } = block.rect;
         let (top, bottom) = (y + NAME_HEIGHT, y + height);
-        let ends = [(x, block.fades.0), (x + width, -block.fades.1)];
+        let [(start, fade_in), (end, fade_out)] = block.fades;
+        let ends = [(x + start, fade_in), (x + end, -fade_out)];
         for (from, long) in ends.into_iter().filter(|(_, long)| long.abs() > 2.0) {
             let at = |x: f32, y: f32| point(self.origin.x + px(x), self.origin.y + px(y));
             let mut path = PathBuilder::fill();

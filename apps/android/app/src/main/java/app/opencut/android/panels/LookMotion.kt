@@ -360,15 +360,18 @@ fun SpeedPanel(editor: Editor, onClose: () -> Unit) {
     fun Chosen.speed(speed: Double, live: Boolean = false) =
         editor.setSpeed(clip.id, speed, together = all.size > 1, live = live)
 
+    // Asked for outright, not passed on the slider's way.
+    fun Chosen.normal() = editor.setNormalSpeed(clip.id, together = all.size > 1)
+
     LookPanel(
         editor, R.string.look_speed, onClose,
         // A photo or freeze frame has no speed.
         picks = { _, clip -> !clip.held },
         nothing = R.string.look_speed_held,
-        onReset = { chosen -> chosen.speed(1.0) },
+        onReset = { chosen -> chosen.normal() },
     ) { chosen ->
         val clip = chosen.clip
-        ChipRow(speeds.map { times(it) to it }, chosen.shared { it.speed }, { chosen.speed(it) })
+        ChipRow(speeds.map { times(it) to it }, chosen.shared { it.speed }, { if (it == 1.0) chosen.normal() else chosen.speed(it) })
         // A log scale: twice as fast is as far from normal as half as fast.
         fun log(speed: Double) = (ln(speed) / ln(2.0)).toFloat()
         // In steps of 0.05, as nobody means 1.03.
@@ -390,6 +393,21 @@ fun SpeedPanel(editor: Editor, onClose: () -> Unit) {
                 stringResource(R.string.look_speed_lasts, clip.duration)
             },
         )
+        val both = chosen.all.filter { it.canSpeedPictureOnly }
+        if (both.isNotEmpty()) {
+            SwitchRow(
+                stringResource(R.string.look_speed_picture),
+                both.all { it.pictureSpeedOnly },
+                { on -> editor.setPictureSpeed(clip.id, on, together = chosen.all.size > 1) },
+                hint = stringResource(
+                    if (both.any { it.speed == 1.0 && !it.reversed && !it.soundInStep }) {
+                        R.string.look_speed_picture_apart
+                    } else {
+                        R.string.look_speed_picture_hint
+                    },
+                ),
+            )
+        }
         if (chosen.all.any { isPicture(editor.timeline, it) }) {
             SwitchRow(
                 stringResource(R.string.look_reverse),

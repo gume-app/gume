@@ -21,8 +21,8 @@ The timeline works like CapCut's:
 - **Format** (under the preview): Original, 16:9, 9:16, 1:1, 4:5 or 4:3. Each main-track clip can **Fit** (bars) or **Fill** (cropped) the frame, in the inspector.
 - **Snap** (🧲 in the timeline toolbar, on by default): while dragging, clips, captions, texts, trims and the playhead stick to the start, the playhead and other items' edges; a yellow line shows where.
 - **Waveforms** show inside audio clips and along the bottom of main-track clips with sound.
-- **Speed** (inspector, any clip): 0.25× to 4×, presets or steps of 0.05. The clip keeps the same stretch of media and gets shorter when faster; the sound keeps its pitch (a WSOLA time stretch in `stretch.rs`).
-- **Sound fades**: fade in and out per clip, up to half its length, drawn as ramps on the clip. **Auto-duck** on an audio track lowers it (music) to 30% while the other tracks have sound and brings it back after.
+- **Speed** (inspector, any clip): 0.25× to 4×, presets or steps of 0.05. The clip keeps the same stretch of media and gets shorter when faster; the sound keeps its pitch (a WSOLA time stretch in `stretch.rs`). For a video with sound, **Only the picture** leaves the sound at its normal pace, playing forwards: a faster picture cuts its end, a slower one is silent once it is over. The clips after it stay in sync, and turning it off brings the sound back to the clip's speed, as does **Normal speed**. A 1x sound badge marks clips whose sound goes its own way.
+- **Sound fades**: fade in and out per clip, up to half of what is heard, drawn as ramps on the clip. **Auto-duck** on an audio track lowers it (music) to 30% while the other tracks have sound and brings it back after.
 - **Ruler**: hold the mouse on the time numbers and drag to move the playhead. **Space** plays with sound; ←/→ move 1 s (Shift: 0.1 s).
 - **Move**: drag a clip to reorder it on the main track (it stays gap-free); drag captions or text to move them in time. Several selected captions move together.
 - **Trim**: select a clip, caption or text and drag its edges.

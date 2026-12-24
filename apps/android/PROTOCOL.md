@@ -97,6 +97,8 @@ fun liftToOverlay(id: Long)
 fun moveSelection(delta: Double, live: Boolean = false)    // lane clips, texts, captions; live: total
 fun dropSelectionAt(id: Long, index: Int)   // At: main-track clips
 fun setSpeed(id: Long, speed: Double, together: Boolean = false, live: Boolean = false)
+fun setNormalSpeed(id: Long, together: Boolean = false)   // and the sound back in step
+fun setPictureSpeed(id: Long, on: Boolean, together: Boolean = false)   // the speed is only the picture's
 fun setFades(id: Long, fadeIn: Double, fadeOut: Double, live: Boolean = false)
 fun setFit(id: Long, fill: Boolean, together: Boolean = false)
 fun setFit(ids: Collection<Long>, fill: Boolean, behind: Background? = null)   // main-track clips, one step
@@ -170,7 +172,8 @@ fun cancel(job: String); fun clear(job: String)            // "export", "caption
 ```
 
 `clip.lookAt(playhead)` and `clip.volumeAt(playhead)` give what is shown at a moment with
-keyframes; `clip.hasKeyframe(property, playhead)` fills the diamond. For several texts,
+keyframes; `clip.soundStart`, `soundEnd`, `soundSource(into)` and `soundIsOver` say what is heard when, also when only
+the picture is sped up; `clip.hasKeyframe(property, playhead)` fills the diamond. For several texts,
 `timeline.sharedStyle { it.fontSize }` is the common value, or null when they differ.
 
 ## State
@@ -191,6 +194,9 @@ keyframes; `clip.hasKeyframe(property, playhead)` fills the diamond. For several
     "has_video": true, "has_audio": true,
     "held": false,                               // a photo or freeze frame: speed and reverse mean nothing
     "frozen": false, "reversed": false, "can_detach_audio": true,
+    "can_speed_picture_only": true,              // it has a moving picture and a sound
+    "picture_speed": null,                       // or {"heard": {"offset": 0, "duration": 3, "source_start": 0}, "in_step": true}: the speed is only the picture's.
+                                                 // The sound plays at 1x and forwards, `offset` seconds into the clip; fades are at its ends. "heard": null is all silent; `in_step`: it goes with the picture
     "look": {}, "effects": [{"kind": "Blur", "intensity": 0.5}],
     "animations": {"enter": {"kind": "Fade", "duration": 0.5}},
     "keyframes": {"zoom": [{"time": 1, "value": 2, "easing": "Linear"}]}, "keyframe_times": [1],
@@ -235,7 +241,8 @@ Any edit takes `["coalesce"]` and `["rebase"]`.
 | `drop_selection` | `id`, `start` or `index` | `index`: among the main clips that stay |
 | `delete` `copy` `cut` `duplicate` | | |
 | `paste` | `at` | |
-| `speed` * | `id`, `value` | |
+| `speed` * | `id`, `value`, `["rejoin"]` | `rejoin`: at normal speed, forwards, also turns `picture_speed` off |
+| `picture_speed` * | `id`, `on` | the speed is only the picture's, the sound keeps its pace; clips without both are left alone |
 | `volume` * | `id`, `value` | one level for the whole clip; drops its volume keyframes |
 | `set_volume_at` * | `id`, `volume`, `at` | |
 | `fades` | `id`, `in`, `out` | |

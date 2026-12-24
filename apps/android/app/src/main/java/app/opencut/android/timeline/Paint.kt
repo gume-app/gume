@@ -15,6 +15,7 @@ import app.opencut.android.Editor
 import app.opencut.android.R
 import app.opencut.android.ui.Palette
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 
 /** Peaks the engine gives for each second of sound. */
@@ -192,11 +193,14 @@ internal class TimelinePainter(context: Context, density: Density, private val e
         left: Float, seenLeft: Float, seenRight: Float, top: Float, height: Float, alpha: Int,
     ) {
         val peaks = editor.waveform(clip.media)
-        if (peaks.isEmpty()) return
+        if (peaks.isEmpty() || clip.soundIsOver) return
         val step = 3 * dp
         // Counted from the clip's start: the bars must not crawl while it scrolls.
-        val from = floor((seenLeft - left) / step).toInt().coerceAtLeast(0)
-        val to = ((seenRight - left) / step).toInt()
+        // Nothing where the clip is silent.
+        val starts = clip.soundStart
+        val ends = clip.soundEnd
+        val from = maxOf(floor((seenLeft - left) / step).toInt(), ceil(starts * sight.scale / step).toInt())
+        val to = minOf(((seenRight - left) / step).toInt(), (ends * sight.scale / step).toInt())
         val count = to - from + 1
         if (count <= 0) return
         if (bars.size < count * 4) bars = FloatArray(count * 4)
@@ -206,16 +210,16 @@ internal class TimelinePainter(context: Context, density: Density, private val e
         var at = 0
         for (index in from..to) {
             val into = index * step * second
-            val source = clip.sourceTime(clip.start + into)
+            val source = clip.soundSource(into)
             val first = (source * PEAKS).toInt().coerceIn(0, peaks.size - 1)
-            val last = ((source + step * second * clip.speed) * PEAKS).toInt().coerceIn(first, peaks.size - 1)
+            val last = ((source + step * second * clip.soundSpeed) * PEAKS).toInt().coerceIn(first, peaks.size - 1)
             // Far out a bar stands for minutes: a sample of them will do.
             val skip = (last - first) / 32 + 1
             var peak = 0f
             for (one in first..last step skip) if (peaks[one] > peak) peak = peaks[one]
             var volume = if (louder) clip.volumeAt(clip.start + into) else clip.volume
-            if (clip.fadeIn > 0) volume *= (into / clip.fadeIn).coerceAtMost(1.0)
-            if (clip.fadeOut > 0) volume *= ((block.duration - into) / clip.fadeOut).coerceIn(0.0, 1.0)
+            if (clip.fadeIn > 0) volume *= ((into - starts) / clip.fadeIn).coerceIn(0.0, 1.0)
+            if (clip.fadeOut > 0) volume *= ((ends - into) / clip.fadeOut).coerceIn(0.0, 1.0)
             val half = (peak * volume.toFloat() * height * 0.45f).coerceIn(0.5f * dp, height / 2)
             val x = left + index * step
             bars[at++] = x
@@ -228,6 +232,7 @@ internal class TimelinePainter(context: Context, density: Density, private val e
         canvas.drawLines(bars, 0, at, waves)
     }
 
+    /** At the ends of the sound, which may be inside the clip. */
     private fun fades(canvas: Canvas, clip: Clip, left: Float, right: Float, top: Float, bottom: Float, scale: Float) {
         fill.color = shade
         fun corner(from: Float, to: Float) {
@@ -238,8 +243,11 @@ internal class TimelinePainter(context: Context, density: Density, private val e
             shape.close()
             canvas.drawPath(shape, fill)
         }
-        if (clip.fadeIn > 0) corner(left, left + (clip.fadeIn * scale).toFloat())
-        if (clip.fadeOut > 0) corner(right, right - (clip.fadeOut * scale).toFloat())
+        if (clip.soundIsOver) return
+        val from = left + (clip.soundStart * scale).toFloat()
+        val to = right - ((clip.duration - clip.soundEnd) * scale).toFloat()
+        if (clip.fadeIn > 0) corner(from, from + (clip.fadeIn * scale).toFloat())
+        if (clip.fadeOut > 0) corner(to, to - (clip.fadeOut * scale).toFloat())
     }
 
     private fun keys(canvas: Canvas, sight: Sight, block: Block, times: List<Double>, bottom: Float) {

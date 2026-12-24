@@ -155,7 +155,7 @@ private fun ClipVolume(editor: Editor, clip: Clip) {
         SecondaryButton(stringResource(R.string.sound_keyframes_clear), { editor.clearKeyframes(clip.id, VOLUME) }, Modifier.fillMaxWidth())
     }
 
-    val longest = (clip.duration / 2).coerceIn(0.1, limits.fade.endInclusive).toFloat()
+    val longest = ((if (clip.soundIsOver) clip.duration else clip.soundEnd - clip.soundStart) / 2).coerceIn(0.1, limits.fade.endInclusive).toFloat()
     ValueSlider(
         stringResource(R.string.sound_fade_in), clip.fadeIn.toFloat(),
         { editor.setFades(clip.id, it.toDouble(), clip.fadeOut, live = true) },

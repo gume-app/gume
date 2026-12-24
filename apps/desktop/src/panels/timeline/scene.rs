@@ -11,7 +11,7 @@ use super::view::{
 use crate::assets::Icon;
 use crate::project::{PEAKS_PER_SECOND, Project, TextTrack};
 use crate::theme::{ActiveTheme, SemanticColors};
-use crate::video_track::{ClipId, LaneKind, TrackId};
+use crate::video_track::{ClipId, Heard, LaneKind, TrackId};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Rect {
@@ -32,6 +32,8 @@ pub(super) struct Wave {
     pub rect: Rect,
     pub peaks: Arc<Vec<f32>>,
     pub clip: Shown,
+    /// Which part of the file is heard, and when.
+    pub heard: Heard,
     /// Grows from the bottom, under pictures; else both ways from the
     /// middle.
     pub half: bool,
@@ -41,10 +43,16 @@ impl Wave {
     /// How loud the clip is from `a` to `b` (pixels from its start), 0..1,
     /// its volume and fades included.
     pub(super) fn level(&self, a: f32, b: f32, scale: f64) -> f32 {
-        let clip = &self.clip;
-        let (a, b) = (f64::from(a) / scale, f64::from(b) / scale);
+        let (clip, heard) = (&self.clip, &self.heard);
+        let a = (f64::from(a) / scale).max(heard.offset);
+        let b = (f64::from(b) / scale).min(heard.end());
+        let Some(from) = heard.media_time(a) else {
+            return 0.0;
+        };
+        // The very end may be a rounding error past it.
+        let to = heard.media_time(b).unwrap_or(from);
         let rate = f64::from(PEAKS_PER_SECOND);
-        let (from, to) = (clip.source_time(a) * rate, clip.source_time(b) * rate);
+        let (from, to) = (from * rate, to * rate);
         let (from, to) = (from.min(to).max(0.0), from.max(to).max(0.0));
         let peak = |at: usize| self.peaks.get(at).copied().unwrap_or(0.0);
         let loud = if to - from < 1.0 {
@@ -64,7 +72,8 @@ impl Wave {
                 1.0
             }
         };
-        (loud * clip.volume * fade(a, clip.fade_in) * fade(clip.duration - a, clip.fade_out)).min(1.0)
+        let ends = fade(a - heard.offset, heard.fade(clip.fade_in)) * fade(heard.end() - a, heard.fade(clip.fade_out));
+        (loud * clip.volume * ends).min(1.0)
     }
 }
 
@@ -81,8 +90,9 @@ pub(super) struct Block {
     pub selected: bool,
     /// Trim handles at its ends.
     pub handles: bool,
-    /// Pixels from its ends, where the sound fades.
-    pub fades: (f32, f32),
+    /// Where the sound starts and ends, in pixels from its start, and how
+    /// long it fades there.
+    pub fades: [(f32, f32); 2],
     pub fade_handles: Option<[f32; 2]>,
     /// Pixels from its start; whether it is the one picked.
     pub keys: Vec<(f32, bool)>,
@@ -107,7 +117,7 @@ impl Block {
             wave: None,
             selected: false,
             handles: false,
-            fades: (0.0, 0.0),
+            fades: [(0.0, 0.0); 2],
             fade_handles: None,
             keys: Vec::new(),
             key_y: 0.0,
@@ -227,14 +237,11 @@ pub(super) fn clip_block(
     if rect.width < 4.0 {
         return block;
     }
-    let heard = is_heard(project, clip);
-    let peaks = project
-        .waveforms
-        .get(&clip.media)
-        .filter(|_| heard && clip.volume > 0.0)
-        .cloned();
+    let has_sound = is_heard(project, clip);
+    let heard = project.video.heard(clip.id).filter(|_| has_sound);
+    let peaks = project.waveforms.get(&clip.media).filter(|_| clip.volume > 0.0);
     let body = row.height - NAME_HEIGHT;
-    let sound_height = match (sound_only, heard) {
+    let sound_height = match (sound_only, has_sound) {
         (true, _) => body - 2.0,
         (_, true) => (body * 0.32).max(11.0),
         _ => 0.0,
@@ -244,15 +251,19 @@ pub(super) fn clip_block(
         block.pictures_y = (y + NAME_HEIGHT, height);
         block.pictures = pictures(project, view, clip, &rect, height);
     }
-    block.wave = peaks.map(|peaks| Wave {
+    block.wave = peaks.zip(heard).map(|(peaks, heard)| Wave {
         rect: Rect::new(x, y + row.height - sound_height - 1.0, rect.width, sound_height),
-        peaks,
+        peaks: peaks.clone(),
         clip: *clip,
+        heard,
         half: !sound_only,
     });
-    if heard {
-        block.fades = ((clip.fade_in * view.scale) as f32, (clip.fade_out * view.scale) as f32);
-        block.fade_handles = (selected && rect.width > 60.0).then(|| fade_handles(clip, view));
+    if let Some(heard) = heard {
+        let at = |time: f64| (time * view.scale) as f32;
+        // The last pixel of a clip is the gap to the next.
+        let end = at(heard.end()).min(rect.width);
+        block.fades = [(at(heard.offset), at(heard.fade(clip.fade_in))), (end, at(heard.fade(clip.fade_out)))];
+        block.fade_handles = fade_handles(clip, &heard, view).filter(|_| selected);
     }
     let picked = project.ui.keyframe.filter(|(id, _)| *id == clip.id).map(|(_, at)| at);
     block.keys = project
@@ -281,15 +292,19 @@ pub(super) fn clip_block(
     if let Some(speed) = speed_label(clip.speed) {
         block.badges.push((Icon::Gauge, speed.into()));
     }
+    if clip.picture_only && !project.video.is_sound_in_step(clip.id) {
+        // The sound doesn't go along.
+        block.badges.push((Icon::AudioLines, "1x".into()));
+    }
     if clip.effects {
         block.badges.push((Icon::Sparkles, "".into()));
     }
     if clip.animated {
         block.badges.push((Icon::Zap, "".into()));
     }
-    if heard && clip.volume <= 0.0 {
+    if has_sound && clip.volume <= 0.0 {
         block.badges.push((Icon::VolumeX, "".into()));
-    } else if heard && (clip.volume - 1.0).abs() > 0.01 {
+    } else if has_sound && (clip.volume - 1.0).abs() > 0.01 {
         block
             .badges
             .push((Icon::Volume2, format!("{:.0}%", clip.volume * 100.0).into()));
@@ -367,6 +382,13 @@ mod tests {
         Wave {
             rect: Rect::new(0.0, 0.0, 200.0, 20.0),
             peaks: Arc::new(peaks),
+            heard: Heard {
+                offset: 0.0,
+                duration: clip.duration,
+                source_start: clip.source_start,
+                speed: clip.speed,
+                reversed: clip.reversed,
+            },
             clip,
             half: false,
         }
@@ -380,6 +402,7 @@ mod tests {
         source_start: 0.0,
         speed: 1.0,
         reversed: false,
+        picture_only: false,
         frozen: false,
         volume: 1.0,
         fade_in: 0.0,
@@ -418,6 +441,34 @@ mod tests {
             ),
             0.0
         );
+    }
+
+    #[test]
+    fn a_sound_outline_keeps_the_pace_of_the_sound() {
+        // Four seconds of clip; the sound comes in at 1 and is over at 3.
+        let clip = Shown {
+            speed: 0.5,
+            duration: 4.0,
+            picture_only: true,
+            fade_in: 1.0,
+            fade_out: 0.5,
+            ..CLIP
+        };
+        let heard = Heard {
+            offset: 1.0,
+            duration: 2.0,
+            source_start: 0.0,
+            speed: 1.0,
+            reversed: false,
+        };
+        let wave = Wave { heard, ..wave(clip) };
+        let at = |x: f32| wave.level(x, x + 2.0, 100.0);
+        assert_eq!((at(50.0), at(350.0)), (0.0, 0.0));
+        assert!((at(150.0) - 0.1).abs() < 1e-5);
+        assert_eq!(at(230.0), 0.8);
+        assert!((at(275.0) - 0.4).abs() < 1e-5);
+        // Half in the silence before it.
+        assert_eq!(at(99.0), 0.0);
     }
 
     #[test]

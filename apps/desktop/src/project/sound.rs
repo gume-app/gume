@@ -114,21 +114,12 @@ impl Project {
         self.measuring.contains(&clip)
     }
 
-    /// The part of its file a clip plays: path, start and length in seconds.
+    /// The part of its file a clip is heard playing: path, start and length
+    /// in seconds.
     fn heard_stretch(&self, clip: ClipId) -> Option<(PathBuf, f64, f64)> {
-        let asset = self.video.asset(self.clip_media(clip)?).filter(|asset| asset.info.has_audio)?;
-        let (_, source_start, duration, speed) = self.clip_source(clip)?;
-        Some((asset.path.clone(), source_start, duration * speed))
-    }
-
-    /// Of any clip: where it starts on the timeline, where in its media,
-    /// how long it is on the timeline, and its speed.
-    fn clip_source(&self, clip: ClipId) -> Option<(f64, f64, f64, f64)> {
-        if let Some((_, clip)) = self.video.lane_clip(clip) {
-            return Some((clip.start, clip.source_start, clip.duration, clip.speed));
-        }
-        let placed = self.video.placed().find(|placed| placed.clip.id == clip)?;
-        Some((placed.start, placed.clip.source_start, placed.clip.duration, placed.clip.speed))
+        let asset = self.video.asset(self.clip_media(clip)?)?;
+        let heard = self.video.heard(clip)?;
+        Some((asset.path.clone(), heard.source_start, heard.media_length()))
     }
 
     // --- Beats ----------------------------------------------------------
@@ -211,16 +202,11 @@ impl Project {
     /// first when it plays backwards).
     pub(crate) fn clip_beats(&self, clip: ClipId) -> Vec<f64> {
         let times = self.clip_media(clip).and_then(|media| self.beats.get(&media)).filter(|beats| beats.shown);
-        let (Some(times), Some(source)) = (times.and_then(|beats| beats.times.as_ref()), self.clip_source(clip)) else {
+        let Some(times) = times.and_then(|beats| beats.times.as_ref()) else {
             return Vec::new();
         };
-        let (_, source_start, duration, speed) = source;
-        let backwards = self.video.is_reversed(clip);
-        let into = times.iter().map(|beat| {
-            let at = (beat - source_start) / speed;
-            if backwards { duration - at } else { at }
-        });
-        into.filter(|at| (0.0..duration).contains(at)).collect()
+        let heard = self.video.heard(clip);
+        heard.map_or(Vec::new(), |heard| times.iter().filter_map(|beat| heard.clip_time(*beat)).collect())
     }
 
     /// All the beats shown, in timeline seconds: places to snap to.
@@ -263,5 +249,31 @@ mod tests {
         project.beats.get_mut(&media).unwrap().shown = false;
         assert!(project.beat_times().is_empty());
         assert_eq!(project.beats_shown(main), None);
+    }
+
+    #[test]
+    fn beats_and_loudness_follow_the_sound_not_the_picture() {
+        let mut project = with_clip("dance.mp4");
+        let media = project.video.media()[0].id;
+        let main = project.video.selected().unwrap();
+        let beats = Beats { shown: true, times: Some(vec![5.0, 12.0, 40.0]), cancel: Default::default() };
+        project.beats.insert(media, beats);
+        project.video.trim(main, Edge::Start, 10.0);
+        project.video.set_picture_speed_only(main, true);
+        // 50 s of picture in 25: the sound is heard from 10 to 35.
+        project.video.set_speed(main, 2.0);
+        assert_eq!(project.clip_beats(main), [2.0]);
+        let stretch = |project: &Project| project.heard_stretch(main).map(|(_, start, long)| (start, long));
+        assert_eq!(stretch(&project), Some((10.0, 25.0)));
+        // Backwards, the sound still goes forwards.
+        project.video.set_reversed(main, true);
+        assert_eq!(project.clip_beats(main), [2.0]);
+        project.video.set_reversed(main, false);
+        // Slower: all of it, and no more.
+        project.video.set_speed(main, 0.5);
+        assert_eq!(project.clip_beats(main), [2.0, 30.0]);
+        assert_eq!(stretch(&project), Some((10.0, 50.0)));
+        project.video.set_picture_speed_only(main, false);
+        assert_eq!(project.clip_beats(main), [4.0, 60.0]);
     }
 }

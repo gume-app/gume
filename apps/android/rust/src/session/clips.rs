@@ -172,8 +172,15 @@ impl Session {
             }
             "speed" => {
                 let speed = command.number("value")?;
-                self.each(command, |session, id| session.video.set_speed(id, speed))?
+                let rejoin = command.flag("rejoin");
+                self.each(command, |session, id| {
+                    session.video.set_speed(id, speed);
+                    if rejoin {
+                        session.video.rejoin_sound(id);
+                    }
+                })?
             }
+            "picture_speed" => self.picture_speed(command)?,
             "volume" => {
                 let volume = command.number("value")? as f32;
                 self.each(command, |session, id| session.video.set_volume(id, volume))?
@@ -312,6 +319,16 @@ impl Session {
             _ => return Ok(None),
         };
         Ok(Some(answer))
+    }
+
+    /// Whether the speed is only the picture's. Of several clips, those with
+    /// both a picture and a sound change.
+    fn picture_speed(&mut self, command: &Command) -> Answer {
+        let on = command.switch("on")?;
+        if on && !self.clips(command)?.iter().any(|id| self.video.can_speed_picture_only(*id)) {
+            return Err(problem("bad_command", "Only a video with sound can speed up just its picture"));
+        }
+        self.each(command, |session, id| session.video.set_picture_speed_only(id, on))
     }
 
     fn each(&mut self, command: &Command, change: impl Fn(&mut Self, ClipId)) -> Answer {

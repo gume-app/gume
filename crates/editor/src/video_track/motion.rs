@@ -6,10 +6,15 @@ use crate::keyframes::{Easing, Property, SAME_TIME};
 
 /// The settings main-track and lane clips share, to change.
 pub(super) struct Settings<'a> {
+    pub source_start: f64,
     pub duration: f64,
+    pub speed: f64,
     pub volume: &'a mut f32,
     pub look: &'a mut Look,
     pub reversed: &'a mut bool,
+    pub own_sound: &'a mut Option<OwnSound>,
+    pub fade_in: &'a mut f64,
+    pub fade_out: &'a mut f64,
     pub effects: &'a mut Vec<Effect>,
     pub animations: &'a mut Animations,
     pub keyframes: &'a mut Keyframes,
@@ -19,10 +24,15 @@ macro_rules! settings {
     ($clip:expr) => {{
         let clip = $clip;
         Settings {
+            source_start: clip.source_start,
             duration: clip.duration,
+            speed: clip.speed,
             volume: &mut clip.volume,
             look: &mut clip.look,
             reversed: &mut clip.reversed,
+            own_sound: &mut clip.own_sound,
+            fade_in: &mut clip.fade_in,
+            fade_out: &mut clip.fade_out,
             effects: &mut clip.effects,
             animations: &mut clip.animations,
             keyframes: &mut clip.keyframes,
@@ -141,6 +151,11 @@ impl VideoTrack {
         if !suits || self.is_locked(id) || info.duration <= 0.0 {
             return false;
         }
+        if !info.has_audio || info.video.is_none() || info.still {
+            self.set_picture_speed_only(id, false);
+        }
+        // A sound with its own place keeps it while the new file has it all.
+        let fits = self.heard(id).is_none_or(|heard| heard.source_start + heard.media_length() <= info.duration + 0.01);
         // As much of the same stretch as the new media has.
         let fit = |source_start: &mut f64, duration: &mut f64, speed: f64, frozen: bool| {
             if info.still {
@@ -158,8 +173,13 @@ impl VideoTrack {
                 clip.sound = unmeasured(clip.sound);
             }
             clip.media = media;
+            let before = clip.source_start;
             fit(&mut clip.source_start, &mut clip.duration, clip.speed, clip.frozen);
             clip.reversed &= !info.still;
+            if !fits || clip.source_start != before {
+                let length = clip.duration * clip.speed;
+                clip.own_sound = clip.own_sound.map(|sound| sound.restarted(clip.source_start, length));
+            }
             clip.fade_in = clip.fade_in.min(clip.duration / 2.0);
             clip.fade_out = clip.fade_out.min(clip.duration / 2.0);
         } else if let Some(clip) = self.clips.iter_mut().find(|clip| clip.id == id) {
@@ -167,8 +187,13 @@ impl VideoTrack {
                 clip.sound = unmeasured(clip.sound);
             }
             clip.media = media;
+            let before = clip.source_start;
             fit(&mut clip.source_start, &mut clip.duration, clip.speed, clip.frozen);
             clip.reversed &= !info.still;
+            if !fits || clip.source_start != before {
+                let length = clip.duration * clip.speed;
+                clip.own_sound = clip.own_sound.map(|sound| sound.restarted(clip.source_start, length));
+            }
             clip.fade_in = clip.fade_in.min(clip.duration / 2.0);
             clip.fade_out = clip.fade_out.min(clip.duration / 2.0);
         }

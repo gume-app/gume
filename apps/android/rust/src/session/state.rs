@@ -6,7 +6,7 @@ use editor::effects::Effect;
 use editor::keyframes::Keyframes;
 use editor::look::Look;
 use editor::sound::Sound;
-use editor::video_track::{Clip, ClipId, FitMode, LaneClip, LaneKind, MediaId};
+use editor::video_track::{Clip, ClipId, FitMode, Heard, LaneClip, LaneKind, MediaId};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -99,21 +99,36 @@ impl<'a> Common<'a> {
 impl Session {
     fn clip_state(&self, clip: Common) -> Value {
         let asset = self.video.asset(clip.media);
+        let own_sound = self.video.is_picture_speed_only(clip.id).then(|| self.video.heard(clip.id));
+        // As long as they really are, with less heard than the clip lasts.
+        let fades = own_sound.flatten().map_or(clip.fades, |heard| (heard.fade(clip.fades.0), heard.fade(clip.fades.1)));
         json!({
             "id": clip.id, "media": clip.media, "name": asset.map_or("", |asset| &asset.name),
             "start": clip.start, "duration": clip.duration, "source_start": clip.source_start,
-            "speed": clip.speed, "volume": clip.volume, "fade_in": clip.fades.0, "fade_out": clip.fades.1,
+            "speed": clip.speed, "volume": clip.volume, "fade_in": fades.0, "fade_out": fades.1,
             "has_video": asset.is_some_and(|asset| asset.info.video.is_some()),
             // A freeze frame is silent.
             "has_audio": !clip.frozen && asset.is_some_and(|asset| asset.info.has_audio),
             "held": self.video.is_held(clip.id), "frozen": clip.frozen, "reversed": clip.reversed,
+            "can_speed_picture_only": self.video.can_speed_picture_only(clip.id),
+            "picture_speed": own_sound.map(|heard| self.picture_speed_state(clip.id, heard)),
             "can_detach_audio": self.video.can_detach_audio(clip.id),
             "look": changes(clip.look), "effects": clip.effects, "animations": clip.animations,
             "keyframes": changes(clip.keyframes), "keyframe_times": self.video.keyframe_times(clip.id, None),
             "sound": changes(clip.sound), "measuring": self.is_measuring(clip.id),
-            "beats": self.clip_beats(clip.id), "finding_beats": self.is_finding_beats(clip.media),
+            "beats": self.clip_beats(clip.id, clip.media), "finding_beats": self.is_finding_beats(clip.media),
             "beats_shown": self.shows_beats(clip.media),
         })
+    }
+
+    /// What there is to say of a speed that is only the picture's. The sound
+    /// then has its own place, at normal pace; `heard` is null when all of
+    /// the clip is silent.
+    fn picture_speed_state(&self, id: ClipId, heard: Option<Heard>) -> Value {
+        let heard = heard.map(|heard| {
+            json!({ "offset": heard.offset, "duration": heard.duration, "source_start": heard.source_start })
+        });
+        json!({ "heard": heard, "in_step": self.video.is_sound_in_step(id) })
     }
 
     /// The whole timeline for the app to draw.

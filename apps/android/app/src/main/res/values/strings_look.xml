@@ -130,6 +130,9 @@
     <string name="look_speed_hint">The voice keeps its pitch; the clip gets shorter when faster.</string>
     <string name="look_speed_lasts">Lasts %1$.1f s now. The voice keeps its pitch.</string>
     <string name="look_speed_held">A photo or freeze frame has no speed</string>
+    <string name="look_speed_picture">Only the picture</string>
+    <string name="look_speed_picture_hint">The sound keeps its normal pace: a faster clip cuts off its end, a slower one ends in silence.</string>
+    <string name="look_speed_picture_apart">The sound is out of step with the picture. Turn this off to line them up.</string>
     <string name="look_reverse">Play backwards</string>
     <plurals name="look_title_clips">
         <item quantity="one">%1$s, %2$d clip</item>

@@ -996,6 +996,103 @@ fn an_export_can_be_called_off() {
     assert!(!out.0.exists());
 }
 
+#[test]
+fn only_the_picture_speeds_up() {
+    let (app, [first, second, third]) = App::with_clips();
+    let clip = |state: &Value, index: usize| state["main"][index].clone();
+    let heard = |state: &Value, index: usize| {
+        let heard = &state["main"][index]["picture_speed"]["heard"];
+        ["offset", "duration", "source_start"].map(|field| heard[field].as_f64().unwrap())
+    };
+    let near = |a: [f64; 3], b: [f64; 3]| assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.05), "{a:?} {b:?}");
+    let before = clip(&app.state(), 1);
+    assert_eq!((&before["can_speed_picture_only"], &before["picture_speed"]), (&json!(true), &Value::Null));
+
+    app.step(json!({"op": "picture_speed", "id": second, "on": true}));
+    let fast = app.step(json!({"op": "speed", "id": second, "value": 2.0}));
+    assert!(close(&clip(&fast, 1)["duration"], 0.5));
+    near(heard(&fast, 1), [0.0, 0.5, 1.0]);
+    let slow = app.step(json!({"op": "speed", "id": second, "value": 0.5}));
+    assert!(close(&clip(&slow, 1)["duration"], 2.0));
+    near(heard(&slow, 1), [0.0, 1.0, 1.0]);
+
+    // Cut where it is silent already: there is nothing left to measure.
+    let state = app.step(json!({"op": "split", "at": 2.5}));
+    let rest = clip(&state, 2);
+    assert_eq!(rest["picture_speed"], json!({"heard": null, "in_step": false}));
+    assert_eq!(app.fails(json!({"op": "normalize", "id": rest["id"], "on": true})), "no_sound");
+    app.run(json!({"op": "undo"}));
+    app.run(json!({"op": "speed", "id": second, "value": 1.0}));
+    let state = app.step(json!({"op": "picture_speed", "id": second, "on": false}));
+    assert_eq!(clip(&state, 1)["picture_speed"], Value::Null);
+
+    // Fades take at most half of what is heard, here one second of two.
+    app.run(json!({"op": "picture_speed", "id": second, "on": true}));
+    app.run(json!({"op": "speed", "id": second, "value": 0.5}));
+    let state = app.step(json!({"op": "fades", "id": second, "in": 0, "out": 0.9}));
+    assert!(close(&clip(&state, 1)["fade_out"], 0.5), "{}", clip(&state, 1)["fade_out"]);
+    // Normal speed on the slider leaves the switch; asked for, it doesn't.
+    let state = app.step(json!({"op": "speed", "id": second, "value": 1.0}));
+    assert_eq!(clip(&state, 1)["picture_speed"]["in_step"], true);
+    let state = app.step(json!({"op": "speed", "id": second, "value": 1.0, "rejoin": true}));
+    assert_eq!(clip(&state, 1)["picture_speed"], Value::Null);
+
+    // Several at once, those that can.
+    let frozen = app.run(json!({"op": "freeze", "at": 0.5}))["result"]["clip"].clone();
+    assert!(app.fails(json!({"op": "picture_speed", "id": frozen, "on": true})) == "bad_command");
+    app.run(json!({"op": "select", "kind": "clip", "id": first}));
+    for id in [&json!(third), &frozen] {
+        app.run(json!({"op": "select", "kind": "clip", "id": id, "mode": "toggle"}));
+    }
+    let state = app.step(json!({"op": "picture_speed", "id": frozen, "on": true, "together": true}));
+    for clip in state["main"].as_array().unwrap() {
+        let chosen = clip["id"] == first || clip["id"] == third;
+        assert_eq!(!clip["picture_speed"].is_null(), chosen, "{clip}");
+    }
+}
+
+/// A video with the clicks of `sound`.
+fn video_with_clicks(name: &str) -> Scratch {
+    let (app, _) = App::with_clips();
+    let (clicks, out) = (sound(&format!("{name}.wav")), Scratch::new(name));
+    app.run(json!({"op": "set_track", "track": 0, "muted": true}));
+    app.run(json!({"op": "import", "path": clicks.text(), "target": "audio", "at": 0}));
+    app.run(json!({"op": "export", "path": out.text(), "format": "Mp4", "resolution": "P720", "quality": "Smaller"}));
+    app.wait();
+    assert_eq!(app.run(json!({"op": "jobs"}))["export"]["error"], Value::Null);
+    out
+}
+
+#[test]
+fn beats_follow_the_sound_and_not_the_picture() {
+    let file = video_with_clicks("clicks.mp4");
+    let app = App::default();
+    let state = app.run(json!({"op": "import", "path": file.text(), "target": "main"}));
+    let id = state["main"][0]["id"].clone();
+    app.run(json!({"op": "beats", "id": id, "on": true}));
+    app.wait();
+    let beats = |state: &Value| -> Vec<f64> {
+        state["main"][0]["beats"].as_array().unwrap().iter().map(|beat| beat.as_f64().unwrap()).collect()
+    };
+    let normal = beats(&app.state());
+    assert!(normal.len() > 10, "{normal:?}");
+    let fast = app.run(json!({"op": "speed", "id": id, "value": 2.0}));
+    let duration = fast["main"][0]["duration"].as_f64().unwrap();
+    assert!((beats(&fast)[1] - normal[1] / 2.0).abs() < 1e-6);
+    let own = beats(&app.run(json!({"op": "picture_speed", "id": id, "on": true})));
+    let heard: Vec<f64> = normal.into_iter().filter(|beat| *beat < duration).collect();
+    assert_eq!(own.len(), heard.len());
+    assert!(own.iter().zip(&heard).all(|(a, b)| (a - b).abs() < 1e-6), "{own:?} {heard:?}");
+
+    // Past the end of the sound they can still be hidden.
+    app.run(json!({"op": "speed", "id": id, "value": 0.5}));
+    let state = app.run(json!({"op": "split", "at": 20.0}));
+    let silent = &state["main"][1];
+    assert_eq!((count(&silent["beats"]), &silent["beats_shown"]), (0, &json!(true)));
+    let state = app.run(json!({"op": "beats", "id": silent["id"], "on": false}));
+    assert_eq!(state["main"][1]["beats_shown"], false);
+}
+
 /// What the app's sound panels send.
 #[test]
 fn sound_panels_reset_at_once_and_take_only_the_sound_of_a_video() {
@@ -1024,6 +1121,7 @@ fn a_reopened_project_keeps_every_setting() {
         json!({"op": "set_background", "id": first, "background": {"Blur": 0.5}}),
         json!({"op": "set_sound", "id": first, "sound": {"pan": 0.5, "voice": "Echo"}}),
         json!({"op": "reverse", "id": second, "on": true}),
+        json!({"op": "picture_speed", "id": second, "on": true}),
         json!({"op": "transition", "id": first, "kind": "Circle", "duration": 0.5}),
         json!({"op": "move_to", "id": third, "place": {"new_lane": 0}, "start": 0.5}),
         json!({"op": "set_track", "track": 0, "name": "Film", "volume": 0.5}),

@@ -58,6 +58,15 @@ impl Easing {
         }
     }
 
+    /// The same way, gone backwards.
+    fn mirrored(self) -> Self {
+        match self {
+            Self::EaseIn => Self::EaseOut,
+            Self::EaseOut => Self::EaseIn,
+            same => same,
+        }
+    }
+
     /// 0..1 to 0..1.
     pub fn apply(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
@@ -170,9 +179,24 @@ impl<T: Between> Curve<T> {
         self.position(time).map(|index| self.0[index].easing = easing).is_some()
     }
 
-    fn retime(&mut self, change: impl Fn(f64) -> f64) {
+    pub(crate) fn retime(&mut self, change: impl Fn(f64) -> f64) {
         for key in &mut self.0 {
             key.time = change(key.time);
+        }
+    }
+
+    /// Like `retime`, for a change that turns time around.
+    pub(crate) fn retime_backwards(&mut self, change: impl Fn(f64) -> f64) {
+        self.retime(change);
+        self.0.reverse();
+        // Each way now leaves from the keyframe it went to. The one after
+        // the last leads nowhere, but stays last, to come back as it was.
+        let mut ways: Vec<Easing> = self.0.iter().map(|key| key.easing.mirrored()).collect();
+        if !ways.is_empty() {
+            ways.rotate_left(1);
+        }
+        for (key, easing) in self.0.iter_mut().zip(ways) {
+            key.easing = easing;
         }
     }
 

@@ -128,6 +128,15 @@ data class Lane(
     val volume: Double = 1.0,
 )
 
+/** The sound of a clip whose speed is only the picture's: it plays forwards at normal pace. */
+data class OwnSound(
+    /** Seconds into the clip when it starts. */
+    val offset: Double,
+    val duration: Double,
+    /** Where in the file it starts. */
+    val sourceStart: Double,
+)
+
 data class Clip(
     val id: Long,
     val media: Long,
@@ -151,6 +160,13 @@ data class Clip(
     val frozen: Boolean = false,
     val reversed: Boolean = false,
     val canDetachAudio: Boolean = false,
+    /** It has a moving picture and a sound, so its speed can be the picture's alone. */
+    val canSpeedPictureOnly: Boolean = false,
+    val pictureSpeedOnly: Boolean = false,
+    /** Only then, and null when all of the clip is silent. */
+    val ownSound: OwnSound? = null,
+    /** What is heard goes with what is seen. */
+    val soundInStep: Boolean = true,
     /** Its own; [lookAt] says what is shown with keyframes. */
     val look: Look = Look(),
     val effects: List<Effect> = emptyList(),
@@ -184,6 +200,19 @@ data class Clip(
         reversed -> sourceStart + (duration - into(time)) * speed
         else -> sourceStart + into(time) * speed
     }
+
+    /** Only the picture is left: the sound, at its own pace, is over before the clip or starts after it. */
+    val soundIsOver: Boolean get() = pictureSpeedOnly && ownSound == null
+
+    /** Seconds into the clip when its sound starts and is over. */
+    val soundStart: Double get() = ownSound?.offset ?: 0.0
+    val soundEnd: Double get() = ownSound?.let { it.offset + it.duration } ?: duration
+
+    /** Media seconds the sound goes through in one second of the timeline. */
+    val soundSpeed: Double get() = if (pictureSpeedOnly) 1.0 else speed
+
+    /** Seconds into the media file heard [into] seconds after the clip starts, between [soundStart] and [soundEnd]. */
+    fun soundSource(into: Double): Double = ownSound?.let { it.sourceStart + into - it.offset } ?: sourceTime(start + into)
 
     /** The look shown at timeline [time], keyframes included. */
     fun lookAt(time: Double): Look = look.copy(
@@ -741,6 +770,7 @@ private fun keyframes(o: JSONObject): Map<String, List<Keyframe>> = o.keys().asS
 }
 
 private fun clip(o: JSONObject): Clip {
+    val pictureSpeed = o.optJSONObject("picture_speed")
     val sound = o.child("sound")
     val transition = o.optJSONObject("transition")
     return Clip(
@@ -763,6 +793,12 @@ private fun clip(o: JSONObject): Clip {
         frozen = o.optBoolean("frozen"),
         reversed = o.optBoolean("reversed"),
         canDetachAudio = o.optBoolean("can_detach_audio"),
+        canSpeedPictureOnly = o.optBoolean("can_speed_picture_only"),
+        pictureSpeedOnly = pictureSpeed != null,
+        soundInStep = pictureSpeed?.optBoolean("in_step", true) ?: true,
+        ownSound = pictureSpeed?.optJSONObject("heard")?.let {
+            OwnSound(it.getDouble("offset"), it.getDouble("duration"), it.getDouble("source_start"))
+        },
         look = look(o.child("look")),
         effects = o.optJSONArray("effects").map { Effect(it.getString("kind"), it.getDouble("intensity")) },
         animations = o.child("animations").let {

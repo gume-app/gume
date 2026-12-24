@@ -182,9 +182,11 @@ internal class Rows(val timeline: Timeline, val metrics: Metrics, val catalog: C
 }
 
 private fun label(clip: Clip): String {
-    if (abs(clip.speed - 1.0) < 1e-6 || clip.held) return clip.name
+    // The sound goes its own way.
+    val name = if (clip.soundInStep) clip.name else "♪1× ${clip.name}"
+    if (abs(clip.speed - 1.0) < 1e-6 || clip.held) return name
     val speed = "%.2f".format(Locale.getDefault(), clip.speed).trimEnd('0').trimEnd('.', ',')
-    return "$speed× ${clip.name}"
+    return "$speed× $name"
 }
 
 /** What is under a finger. */

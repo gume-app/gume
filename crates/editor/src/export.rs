@@ -992,6 +992,34 @@ mod tests {
         }
     }
 
+    /// Half as fast, only the picture: 6 s of it over 3 s of sound, then
+    /// silence to the end of the file.
+    #[test]
+    fn a_slower_picture_exports_with_its_sound_as_recorded() {
+        let mut video = VideoTrack::default();
+        let id = video.add_media(fixture(), media::probe(&fixture()).unwrap());
+        let clip = video.append(id).unwrap();
+        video.set_picture_speed_only(clip, true);
+        video.set_speed(clip, 0.5);
+        let out = std::env::temp_dir().join(format!("opencut-picture-speed-{}.wav", std::process::id()));
+        let job = ExportJob {
+            duration: video.duration(),
+            video,
+            captions: CaptionTrack::default(),
+            texts: CaptionTrack::default(),
+            options: ExportOptions::default(),
+        };
+        let output = OutputOptions { format: ExportFormat::Wav, ..OutputOptions::default() };
+        let events = spawn_as(job, output, out.clone(), Arc::new(AtomicBool::new(false)));
+        while !matches!(events.recv().unwrap(), ExportEvent::Done { .. }) {}
+        assert!((media::probe(&out).unwrap().duration - 6.0).abs() < 0.05);
+        let (peaks, own) = (media::peaks(&out, 50).unwrap(), media::peaks(&fixture(), 50).unwrap());
+        let loudest = |peaks: &[f32]| peaks.iter().fold(0f32, |most, peak| most.max(*peak));
+        assert!((loudest(&peaks[10..140]) / loudest(&own[10..140]) - 1.0).abs() < 0.05);
+        assert!(loudest(&peaks[155..]) < 0.001);
+        let _ = std::fs::remove_file(out);
+    }
+
     /// The 3 s red/green/blue clip at 2× with a fade-out: 1.5 s long, each
     /// color for half a second, and the sound fading to nothing.
     #[test]

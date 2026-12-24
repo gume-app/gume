@@ -13,8 +13,8 @@ Kotlin + Jetpack Compose.
 - **Timeline**: main track, overlay, audio, text and caption tracks. Drag to scrub, pinch to zoom, trim by
   the edges, hold to move clips, keyframes and whole tracks, snapping, selecting several; tracks can be
   hidden, muted, locked, named and reordered.
-- **Clips**: split, cut before or after the playhead, copy, paste, duplicate, speed (pitch kept), reverse,
-  freeze frame, replace, detach audio, lift to an overlay.
+- **Clips**: split, cut before or after the playhead, copy, paste, duplicate, speed (pitch kept, or only the
+  picture's), reverse, freeze frame, replace, detach audio, lift to an overlay.
 - **Picture**: filters, colour, effects, position, crop, masks, green screen, blending, backgrounds,
   animations, keyframes, transitions. Things are moved, resized and turned on the preview.
 - **Remove background**: keeps the people and clears the rest, with a colour, a blur or another video behind. Fast works at once;

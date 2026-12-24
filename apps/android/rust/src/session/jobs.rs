@@ -460,21 +460,20 @@ impl Session {
         self.jobs.measuring.iter().flat_map(|group| &group.clips).any(|(id, _)| *id == clip)
     }
 
-    /// Of any clip: its media, where in it the clip starts, how long it is
-    /// on the timeline, and its speed.
-    fn clip_source(&self, id: ClipId) -> Option<(MediaId, f64, f64, f64)> {
-        if let Some((_, clip)) = self.video.lane_clip(id) {
-            return Some((clip.media, clip.source_start, clip.duration, clip.speed));
-        }
-        let clip = self.video.placed().find(|placed| placed.clip.id == id)?.clip;
-        Some((clip.media, clip.source_start, clip.duration, clip.speed))
+    fn media_under(&self, id: ClipId) -> Option<MediaId> {
+        self.clip_media().find(|(clip, _)| *clip == id).map(|(_, media)| media)
     }
 
-    /// The part of its file a clip plays: path, start and seconds.
+    /// The file a clip's sound is in, whether or not the clip plays any of it.
+    fn sound_file(&self, id: ClipId) -> Option<PathBuf> {
+        let asset = self.video.asset(self.media_under(id)?).filter(|asset| asset.info.has_audio)?;
+        Some(asset.path.clone())
+    }
+
+    /// The part of its file a clip is heard playing: path, start and seconds.
     fn heard_stretch(&self, id: ClipId) -> Option<(PathBuf, f64, f64)> {
-        let (media, start, duration, speed) = self.clip_source(id)?;
-        let asset = self.video.asset(media).filter(|asset| asset.info.has_audio)?;
-        Some((asset.path.clone(), start, duration * speed))
+        let heard = self.video.heard(id)?;
+        Some((self.sound_file(id)?, heard.source_start, heard.media_length()))
     }
 
     fn normalize(&mut self, command: &Command) -> Answer {
@@ -530,7 +529,7 @@ impl Session {
             }
         });
         // Gone, or another clip by now.
-        measured.retain(|((id, path), _)| self.heard_stretch(*id).is_some_and(|(now, ..)| now == *path));
+        measured.retain(|((id, path), _)| self.sound_file(*id).is_some_and(|now| now == *path));
         let failed = measured.iter().rev().find_map(|(_, gain)| gain.as_ref().err());
         if let Some(error) = failed {
             self.note(&coded(error));
@@ -563,8 +562,8 @@ impl Session {
     fn show_beats(&mut self, command: &Command) -> Answer {
         let id = self.any_clip(command)?;
         let on = command.switch("on")?;
-        let (media, ..) = self.clip_source(id).ok_or_else(|| problem("no_clip", "That clip is gone"))?;
-        let (path, ..) = self.heard_stretch(id).ok_or_else(|| problem("no_sound", "This clip has no sound"))?;
+        let media = self.media_under(id).ok_or_else(|| problem("no_clip", "That clip is gone"))?;
+        let path = self.sound_file(id).ok_or_else(|| problem("no_sound", "This clip has no sound"))?;
         // Another file may have this id by now.
         if self.jobs.beats.get(&media).is_some_and(|beats| beats.path != path) {
             self.jobs.beats.remove(&media);
@@ -637,19 +636,14 @@ impl Session {
 
     /// The beats a clip shows, in timeline seconds from its start (last to
     /// first when it plays backwards).
-    pub(super) fn clip_beats(&self, id: ClipId) -> Vec<f64> {
-        let Some((media, source_start, duration, speed)) = self.clip_source(id) else {
-            return Vec::new();
-        };
+    pub(super) fn clip_beats(&self, id: ClipId, media: MediaId) -> Vec<f64> {
         let Some(times) = self.beats_of(media).and_then(|beats| beats.times.as_ref()) else {
             return Vec::new();
         };
-        let backwards = self.video.is_reversed(id);
-        let into = times.iter().map(|beat| {
-            let at = (beat - source_start) / speed;
-            if backwards { duration - at } else { at }
-        });
-        into.filter(|at| (0.0..duration).contains(at)).collect()
+        let Some(heard) = self.video.heard(id) else {
+            return Vec::new();
+        };
+        times.iter().filter_map(|beat| heard.clip_time(*beat)).collect()
     }
 }
 
