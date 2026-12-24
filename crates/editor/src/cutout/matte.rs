@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use media::VideoFrame;
-use rten::{Model, ModelOptions, NodeId, OpRegistry, RunOptions, ThreadPool, op_registry};
+use rten::{Model, ModelOptions, NodeId, OpRegistry, RunOptions, ThreadPool, ValueOrView, op_registry};
 use rten_tensor::NdTensor;
 use rten_tensor::prelude::*;
 
@@ -58,9 +58,28 @@ struct Net {
     input: NodeId,
     output: NodeId,
     quality: Quality,
+    /// Where the fast model doubles the size of what it has.
+    doublings: Vec<Doubling>,
     /// `None` for as many as there are cores.
     threads: Option<Arc<ThreadPool>>,
 }
+
+/// The library takes a fifth of the model's time for doubling pictures, so
+/// the model runs in parts, and `doubled` is what goes on between them.
+struct Doubling {
+    /// What is doubled, and the outcome.
+    from: NodeId,
+    to: NodeId,
+    /// What the part after it takes from the first part besides.
+    aside: NodeId,
+}
+
+/// The names of these, in the order they run.
+const DOUBLINGS: [[&str; 3]; 3] = [
+    ["/Mul_1_output_0", "/final_block1/interp/Resize_output_0", "/Add_output_0"],
+    ["/final_block1/Add_2_output_0", "/final_block2/interp/Resize_output_0", "/conv3_3/Conv_output_0"],
+    ["/final_block2/Add_2_output_0", "/final_block3/interp/Resize_output_0", "/HardSwish_output_0"],
+];
 
 /// Only what the two models are made of, to keep the app small.
 fn operators() -> OpRegistry {
@@ -95,8 +114,14 @@ impl Net {
         let (Some(&input), Some(&output)) = (model.input_ids().first(), model.output_ids().first()) else {
             return Err("The background removal model is not what it should be".into());
         };
-        let threads = (quality == Quality::Fast).then(|| Arc::new(ThreadPool::with_num_threads(FAST_THREADS)));
-        Ok(Self { model, input, output, quality, threads })
+        let fast = quality == Quality::Fast;
+        let doublings = DOUBLINGS.iter().filter(|_| fast).map(|names| {
+            let [from, to, aside] = names.map(|name| model.node_id(name));
+            Ok(Doubling { from: from?, to: to?, aside: aside? })
+        });
+        let doublings = doublings.collect::<Result<_, rten::RunError>>().map_err(|error| error.to_string())?;
+        let threads = fast.then(|| Arc::new(ThreadPool::with_num_threads(FAST_THREADS)));
+        Ok(Self { model, input, output, quality, doublings, threads })
     }
 
     fn fast() -> Result<&'static Self, String> {
@@ -129,18 +154,46 @@ impl Net {
             planes.extend(seen.bgra.chunks_exact(4).map(|pixel| pixel[channel] as f32 * scale + shift));
         }
         let input = NdTensor::from_data([1, 3, seen.height, seen.width], planes);
-        let [output] = self
-            .model
-            .run_n(
-                vec![(self.input, input.into())],
-                [self.output],
-                Some(RunOptions::default().with_thread_pool(self.threads.clone())),
-            )
-            .map_err(|error| failed(error.to_string()))?;
+        let run = |inputs: Vec<(NodeId, ValueOrView)>, outputs: &[NodeId]| {
+            let options = RunOptions::default().with_thread_pool(self.threads.clone());
+            self.model.run(inputs, outputs, Some(options)).map_err(|error| failed(error.to_string()))
+        };
+        // Each part ends with what is to be doubled, and the last with the matte.
+        let ends: Vec<NodeId> = self.doublings.iter().map(|doubling| doubling.from).chain([self.output]).collect();
+        let first: Vec<NodeId> = ends[..1].iter().copied().chain(self.doublings.iter().map(|d| d.aside)).collect();
+        let mut asides = run(vec![(self.input, input.into())], &first)?.into_iter();
+        let mut output = asides.next().ok_or_else(|| failed("no output".into()))?;
+        for ((doubling, aside), end) in self.doublings.iter().zip(asides).zip(&ends[1..]) {
+            let small: NdTensor<f32, 4> = output.try_into().map_err(|_| failed("odd output".into()))?;
+            let parts = run(vec![(doubling.to, doubled(&small).into()), (doubling.aside, aside.into())], &[*end])?;
+            output = parts.into_iter().next().ok_or_else(|| failed("no output".into()))?;
+        }
         let output: rten_tensor::Tensor<f32> = output.try_into().map_err(|_| failed("odd output".into()))?;
         let alpha: Vec<u8> = output.iter().map(|value| (value * 255.0 + 0.5) as u8).collect();
         if alpha.len() == count { Ok(alpha) } else { Err(failed("odd output size".into())) }
     }
+}
+
+/// Every channel twice as wide and high, each new pixel three quarters the
+/// nearest old one and one the next, both across and down.
+fn doubled(small: &NdTensor<f32, 4>) -> NdTensor<f32, 4> {
+    let [batch, channels, height, width] = small.shape();
+    let small = small.to_vec();
+    let mut out = Vec::with_capacity(small.len() * 4);
+    let mix = |near: f32, far: f32| near * 0.75 + far * 0.25;
+    // A line between two, with its ends once more.
+    let mut row = vec![0.0; width + 2];
+    for channel in small.chunks_exact(height * width) {
+        let line = |y: usize| &channel[y * width..(y + 1) * width];
+        for y in 0..height {
+            for far in [y.saturating_sub(1), (y + 1).min(height - 1)] {
+                row[1..].iter_mut().zip(line(y)).zip(line(far)).for_each(|((out, near), far)| *out = mix(*near, *far));
+                (row[0], row[width + 1]) = (row[1], row[width]);
+                out.extend(row.windows(3).flat_map(|near| [mix(near[1], near[0]), mix(near[1], near[2])]));
+            }
+        }
+    }
+    NdTensor::from_data([batch, channels, height * 2, width * 2], out)
 }
 
 /// The size a picture is looked at, given its own.
@@ -472,6 +525,24 @@ mod tests {
         assert!(with(SIDE / 2..SIDE / 2 + 1, 200), "the edge by a pixel");
         assert!(!with(SIDE / 2..SIDE / 2 + 4, 200), "an arm");
         assert!(!with(SIDE - 5..SIDE, 200), "someone coming in");
+    }
+
+    #[test]
+    fn in_parts_the_model_finds_the_same() {
+        let net = Net::fast().unwrap();
+        // Blocks of all colors, with a soft dark patch in the middle.
+        let bgra: Vec<u8> = (0..FAST_SIDE * FAST_SIDE)
+            .flat_map(|at| {
+                let (x, y) = (at % FAST_SIDE, at / FAST_SIDE);
+                let near = (x.abs_diff(128) + y.abs_diff(150)).min(255);
+                [x / 16 * 90 % 256, y / 16 * 70 % 256, (x + y) / 9 * 50 % 256, 255].map(|c| (c * near / 255) as u8)
+            })
+            .collect();
+        let seen = Pixels { bgra: &bgra, width: FAST_SIDE, height: FAST_SIDE };
+        let whole = Net::new(ModelOptions::with_ops(operators()).load_static_slice(FAST_MODEL), Quality::Fast);
+        let whole = Net { doublings: Vec::new(), ..whole.unwrap() }.run(seen).unwrap();
+        assert!(whole.iter().any(|alpha| *alpha > 50) && whole.iter().any(|alpha| *alpha < 10), "nothing to compare");
+        assert!(net.run(seen).unwrap().iter().zip(&whole).all(|(a, b)| a.abs_diff(*b) <= 1));
     }
 
     #[test]

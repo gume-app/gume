@@ -17,7 +17,7 @@ mod refine;
 mod tidy;
 
 pub(crate) use matte::Mattes;
-pub(crate) use refine::cut_out;
+pub(crate) use refine::{Room, cut_out};
 
 /// Why an export with fine background removal can't start yet: offer
 /// [`spawn_download`].
@@ -337,7 +337,7 @@ mod tests {
             let cutout = Cutout { quality, ..Cutout::default() };
             // The steps by themselves.
             let mut decoder = media::VideoDecoder::open(&video, size.0, size.1).unwrap().with_upscale();
-            let mut mattes = Mattes::new(true);
+            let (mut mattes, mut room) = (Mattes::new(true), Room::default());
             let (mut looking, mut cutting) = (Vec::new(), Vec::new());
             for n in 0..count {
                 let mut frame = decoder.frame_at(from + n as f64 / 25.0).unwrap().unwrap();
@@ -345,7 +345,7 @@ mod tests {
                 let matte = mattes.matte(&video, &frame, false, quality).unwrap();
                 looking.push(start.elapsed().as_secs_f64() * 1e3);
                 let start = Instant::now();
-                cut_out(&mut frame, matte, &cutout);
+                cut_out(&mut frame, matte, &cutout, &mut room);
                 cutting.push(start.elapsed().as_secs_f64() * 1e3);
             }
             for times in [&mut looking, &mut cutting] {

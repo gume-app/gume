@@ -25,6 +25,7 @@ pub struct Decoders {
     /// forth between two, and reading a photo again takes long.
     parked: (Size, HashMap<DecoderKey, VideoDecoder>),
     mattes: Mattes,
+    room: cutout::Room,
     /// Why a background could not be removed, until someone asks.
     trouble: Option<String>,
 }
@@ -59,6 +60,7 @@ impl Decoders {
             masks: HashMap::new(),
             parked: ((0, 0), HashMap::new()),
             mattes: Mattes::new(false),
+            room: cutout::Room::default(),
             trouble: None,
         }
     }
@@ -158,7 +160,7 @@ impl Decoders {
             }
         };
         let whole = matches!(source.background, Background::Blur(_)).then(|| small(&frame));
-        cutout::cut_out(&mut frame, matte, &cutout);
+        cutout::cut_out(&mut frame, matte, &cutout, &mut self.room);
         let emptied = whole.map(|whole| emptied(whole, &frame));
         Some((frame, emptied))
     }

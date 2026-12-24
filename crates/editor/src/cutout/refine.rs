@@ -34,8 +34,20 @@ const THREADS: usize = 4;
 /// matte there was before.
 type Cell = [f32; 12];
 
+/// A cell with its own alpha, as it follows the picture and as it is kept.
+type Worked = (Cell, [f32; 2]);
+
+/// Where the work on one picture is kept, for the next one to use again:
+/// asking for it anew each time takes a tenth as long as all the work.
+#[derive(Default)]
+pub(crate) struct Room {
+    fits: Vec<[f32; 5]>,
+    follows: Vec<[f32; 6]>,
+    cells: Vec<Worked>,
+}
+
 /// Makes everything but the people see-through.
-pub(crate) fn cut_out(frame: &mut VideoFrame, matte: Matte, cutout: &Cutout) {
+pub(crate) fn cut_out(frame: &mut VideoFrame, matte: Matte, cutout: &Cutout, room: &mut Room) {
     let (width, height) = (frame.width as usize, frame.height as usize);
     let longer = width.max(height);
     let (whole, copy);
@@ -58,7 +70,8 @@ pub(crate) fn cut_out(frame: &mut VideoFrame, matte: Matte, cutout: &Cutout) {
         return;
     };
     let shape = Shape::new(cutout);
-    let (cells, kinds) = work_out(bgra, matte, &area, reach(RADIUS), reach(AROUND), &shape);
+    let kinds = work_out(bgra, matte, &area, reach(RADIUS), reach(AROUND), &shape, room);
+    let cells = &room.cells;
 
     let w = area.w;
     // The pixels between each two cells, and how far across they are.
@@ -283,7 +296,8 @@ impl Kind {
     }
 }
 
-/// The cells of an area of `bgra`, a small copy, and which need no work.
+/// Works out the cells of an area of `bgra`, a small copy, and gives which
+/// need no work.
 fn work_out(
     bgra: &[u8],
     matte: Matte,
@@ -291,8 +305,14 @@ fn work_out(
     radius: [usize; 2],
     around: [usize; 2],
     shape: &Shape,
-) -> (Vec<(Cell, Kind)>, Vec<Kind>) {
+    room: &mut Room,
+) -> Vec<Kind> {
     let (w, h) = (area.w, area.h);
+    // Whatever is left in them is written over.
+    let Room { fits, follows, cells } = room;
+    fits.resize(w * h, Default::default());
+    follows.resize(w * h, Default::default());
+    cells.resize(w * h, Default::default());
     let (size, radius, around) = ((w, h), (radius[0], radius[1]), (around[0], around[1]));
     let guide = |y: usize| {
         let start = ((area.top + y) * area.whole.0 + area.left) * 4;
@@ -309,8 +329,7 @@ fn work_out(
         }
     };
     // How the matte follows from the colors, and the matte.
-    let mut fits = vec![[0.0f32; 5]; w * h];
-    box_mean(size, radius, 0, &mut fits, THREADS, sums, |_, means, out| {
+    box_mean(size, radius, 0, fits, THREADS, sums, |_, means, out| {
         for (out, mean) in out.iter_mut().zip(means) {
             let [a, b, c, d] = fit(mean);
             *out = [a, b, c, d, mean[3]];
@@ -318,11 +337,10 @@ fn work_out(
     });
 
     // The same steadier, and how much of a person that makes each pixel.
-    let mut follows = vec![[0.0f32; 6]; w * h];
     let factors = |y: usize, out: &mut [[f32; 4]]| {
         out.iter_mut().zip(&fits[y * w..]).for_each(|(out, fit)| *out = [fit[0], fit[1], fit[2], fit[3]]);
     };
-    box_mean(size, radius, 0, &mut follows, THREADS, factors, |y, means, out| {
+    box_mean(size, radius, 0, follows, THREADS, factors, |y, means, out| {
         for (((out, factors), fit), color) in out.iter_mut().zip(means).zip(&fits[y * w..]).zip(guide(y)) {
             let [a, b, c, d] = *factors;
             *out = [a, b, c, d, fit[4], follow(factors, &color, fit[4])];
@@ -338,8 +356,7 @@ fn work_out(
             *out = [b * person, g * person, r * person, person, b * behind, g * behind, r * behind, behind, alpha];
         }
     };
-    let mut cells: Vec<(Cell, Kind)> = vec![([0.0; 12], Kind::Edge); w * h];
-    box_mean(size, around, 0, &mut cells, THREADS, sides, |y, means, out| {
+    box_mean(size, around, 0, cells, THREADS, sides, |y, means, out| {
         for (((out, mean), follows), color) in out.iter_mut().zip(means).zip(&follows[y * w..]).zip(guide(y)) {
             let [pb, pg, pr, person, bb, bg, br, behind, around] = *mean;
             let [a, b, c, d, matte, alpha] = *follows;
@@ -348,11 +365,10 @@ fn work_out(
                 a, b, c, d, pb * person, pg * person, pr * person, bb * behind, bg * behind, br * behind, around, matte,
             ];
             let alpha = settle(alpha, &cell, &color);
-            *out = (cell, Kind::of(alpha, shape.of(alpha, around)));
+            *out = (cell, [alpha, shape.of(alpha, around)]);
         }
     });
-    let kinds = alone(cells.iter().map(|(_, kind)| *kind).collect(), w, h);
-    (cells, kinds)
+    alone(cells.iter().map(|(_, [alpha, kept])| Kind::of(*alpha, *kept)).collect(), w, h)
 }
 
 /// The guided filter's fit: which mix of the colors around a pixel comes
@@ -476,7 +492,7 @@ mod tests {
         let mut frame = VideoFrame { width: SIDE as u32, height: SIDE as u32, bgra: line.repeat(SIDE), time: 0.0 };
         let alpha: Vec<u8> = (0..SIDE).map(|x| ((104.0 - x as f32) / 8.0 * 255.0 + 127.0).clamp(0.0, 255.0) as u8).collect();
         let (alpha, bgra) = (alpha.repeat(SIDE), frame.bgra.clone());
-        cut_out(&mut frame, Matte { alpha: &alpha, bgra: &bgra, width: SIDE, height: SIDE }, &cutout);
+        cut_out(&mut frame, Matte { alpha: &alpha, bgra: &bgra, width: SIDE, height: SIDE }, &cutout, &mut Room::default());
         let row = SIDE * 100 * 4;
         frame.bgra[row..row + SIDE * 4].chunks_exact(4).map(|pixel| pixel.try_into().unwrap()).collect()
     }
@@ -522,7 +538,7 @@ mod tests {
         let alpha: Vec<u8> = points().map(|dark| dark as u8 * 255).collect();
         let mut frame = VideoFrame { width: width as u32, height: height as u32, bgra, time: 0.0 };
         let bgra = frame.bgra.clone();
-        cut_out(&mut frame, Matte { alpha: &alpha, bgra: &bgra, width, height }, &Cutout::default());
+        cut_out(&mut frame, Matte { alpha: &alpha, bgra: &bgra, width, height }, &Cutout::default(), &mut Room::default());
         for (at, pixel) in frame.bgra.chunks_exact(4).enumerate() {
             let (x, y) = (at % width, at / width);
             let near = inside(x + 2, y + 2) || inside(x.saturating_sub(2), y.saturating_sub(2));
@@ -533,7 +549,7 @@ mod tests {
             assert!(corner || (pixel[3] > 250) == inside(x, y), "{x}, {y}: {pixel:?}");
         }
         // Nobody at all.
-        cut_out(&mut frame, Matte { alpha: &vec![0; width * height], bgra: &bgra, width, height }, &Cutout::default());
+        cut_out(&mut frame, Matte { alpha: &vec![0; width * height], bgra: &bgra, width, height }, &Cutout::default(), &mut Room::default());
         assert!(frame.bgra.iter().all(|value| *value == 0));
     }
 }

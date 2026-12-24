@@ -63,8 +63,8 @@ pub(crate) fn shrink(from: Pixels, width: usize, height: usize) -> Vec<u8> {
     let mut out = vec![0; width * height * 4];
     let edges = |parts: usize, size: usize| -> Vec<usize> { (0..=parts).map(|n| n * size / parts).collect() };
     let (columns, lines) = (edges(width, from.width), edges(height, from.height));
-    // Each takes about a millisecond for so many bytes.
-    let threads = from.bgra.len().div_ceil(960 * 540 * 4).min(8);
+    // Each takes about half a millisecond for so many bytes.
+    let threads = from.bgra.len().div_ceil(960 * 540 * 2).min(8);
     spread(&mut out, width * 4, threads, |y, out| {
         let lines = lines[y]..lines[y + 1].max(lines[y] + 1);
         // The lines on top of each other first: whole rows at once are quick.
