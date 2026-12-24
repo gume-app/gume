@@ -40,6 +40,7 @@ impl Timeline {
                 .and_then(|clip| project.clip_media(clip))
                 .and_then(|media| video.asset(media))
                 .is_some_and(|asset| asset.info.has_audio);
+        let cutting = project.pauses_open();
         let recording = project.ui.recorder_open || project.voice_over().is_some();
         let (snapping, zoom) = (project.ui.snapping, project.ui.timeline_zoom);
 
@@ -147,6 +148,11 @@ impl Timeline {
                             .on_click(act(|project, cx| project.detach_audio(cx))),
                     )
                     .child(line())
+                    .child(
+                        button("pauses", Icon::Scissors, "Cut pauses…", !empty)
+                            .selected(cutting)
+                            .on_click(act(|project, cx| project.toggle_pauses(cx))),
+                    )
                     .child(
                         button("voice-over", Icon::Mic, "Record a voice-over", true)
                             .keys("R")

@@ -129,6 +129,21 @@ impl Block {
     }
 }
 
+/// The pauses in sight, from x to x, and whether each stays. Those that
+/// touch at this size are one: there may be thousands.
+pub(super) fn pause_bands(project: &Project, view: &View) -> Vec<(f32, f32, bool)> {
+    let mut bands: Vec<(f32, f32, bool)> = Vec::new();
+    for pause in project.pauses_shown().iter().filter(|pause| view.shows(pause.from, pause.to)) {
+        let from = view.x(pause.from).max(-12.0);
+        let to = view.x(pause.to).min(view.width + 12.0).max(from + 1.5);
+        match bands.last_mut() {
+            Some((_, end, kept)) if *kept == pause.kept && from - *end < 1.0 => *end = to.max(*end),
+            _ => bands.push((from, to, pause.kept)),
+        }
+    }
+    bands
+}
+
 /// "1.5" for the badge of a clip not at normal speed.
 fn speed_label(speed: f64) -> Option<String> {
     ((speed - 1.0).abs() > 1e-6).then(|| {

@@ -853,6 +853,8 @@ impl Shell {
                 project.toggle_recorder(cx);
             } else if project.ui.fullscreen {
                 project.toggle_fullscreen(cx);
+            } else if project.pauses_open() {
+                project.toggle_pauses(cx);
             } else if project.ui.tool != PreviewTool::Move {
                 project.set_tool(PreviewTool::Move, cx);
             } else {

@@ -250,6 +250,9 @@ impl Timeline {
         window.focus(&self.focus);
         self.volume_of = None;
         let mode = SelectMode::from_modifiers(event.modifiers.shift, event.modifiers.secondary());
+        if let Some(pause) = self.pause_at(event.position, self.project.read(cx)) {
+            return self.project.update(cx, |project, cx| project.toggle_pause(pause, cx));
+        }
         let hit = self.hit(event.position, self.project.read(cx));
         let double = event.click_count == 2;
         let kind = match hit {
