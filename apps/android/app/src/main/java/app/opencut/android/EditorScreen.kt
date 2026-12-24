@@ -3,6 +3,7 @@ package app.opencut.android
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,7 +51,10 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -58,6 +62,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import app.opencut.android.panels.*
 import app.opencut.android.timeline.ScrubBar
 import app.opencut.android.ui.ConfirmDialog
+import app.opencut.android.ui.FitText
+import app.opencut.android.ui.FrameShape
 import app.opencut.android.ui.IconAction
 import app.opencut.android.ui.MessageBar
 import app.opencut.android.ui.Palette
@@ -66,14 +72,8 @@ import app.opencut.android.ui.Space
 import app.opencut.android.ui.ToolButton
 import app.opencut.android.ui.ToolStrip
 import app.opencut.android.ui.percent
+import app.opencut.android.ui.ratioName
 import java.io.File
-
-/** Under this height a panel leaves no room for the timeline: it hides until the panel closes. */
-private val RoomForTimeline = 620.dp
-/** And under this one, with the keyboard up, there is no room to scrub either. */
-private val RoomForScrubbing = 420.dp
-/** The ruler, the main track that never leaves, and one more row. */
-private val TwoRows = 148.dp
 
 /** The panels that work. Tools of the others stay out of the toolbar. */
 private val ready: Set<Panel> = textPanelsReady + lookPanelsReady + soundPanelsReady + exportPanelsReady + mediaPanelsReady
@@ -107,6 +107,7 @@ fun EditorScreen(project: File?, onSaved: (File) -> Unit, onClose: () -> Unit) {
 
     PlaybackClock(editor)
     ClosePanelWithoutSelection(editor, ui)
+    OfferFit(editor, ui)
 
     val pickers = rememberPickers(editor, ui)
     val pick = { target: ImportTarget -> pickers.pictures(target.key) }
@@ -144,6 +145,10 @@ fun EditorScreen(project: File?, onSaved: (File) -> Unit, onClose: () -> Unit) {
     }
 
     CompositionLocalProvider(LocalEditorUi provides ui, LocalPickers provides pickers) {
+        if (ui.fullScreen) {
+            FullScreen(editor) { ui.fullScreen = false }
+            return@CompositionLocalProvider
+        }
         val bars = WindowInsets.safeDrawing
         Column(
             Modifier
@@ -151,16 +156,17 @@ fun EditorScreen(project: File?, onSaved: (File) -> Unit, onClose: () -> Unit) {
                 .background(Palette.Gutter)
                 .windowInsetsPadding(bars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
         ) {
-            if (!ui.fullScreen) TopBar(editor, ui, ::close)
+            // A short screen has no room for it above a tall frame and the keyboard.
+            AnimatedVisibility(!(isShortScreen() && isTyping() && editor.timeline.ratio < 1)) { TopBar(editor, ui, ::close) }
             BoxWithConstraints(
                 Modifier
                     .weight(1f)
                     // The toolbar's colour goes on under the system's bar.
-                    .background(if (ui.fullScreen) Palette.Gutter else Palette.Card)
+                    .background(Palette.Card)
                     // The keyboard too: a text being typed stays in sight.
                     .windowInsetsPadding(bars.only(WindowInsetsSides.Bottom)),
             ) {
-                Body(editor, ui, maxHeight, pick)
+                Body(editor, ui, maxWidth, maxHeight, pick)
             }
         }
     }
@@ -191,6 +197,8 @@ private fun LeaveDialog(why: Leaving, onDismiss: () -> Unit, onLeave: () -> Unit
 /** Moves the playhead with the screen while playing. */
 @Composable
 private fun PlaybackClock(editor: Editor) {
+    // Watching takes no touches.
+    if (editor.playing) KeepScreenOn()
     LaunchedEffect(editor.playing) {
         var last = withFrameNanos { it }
         while (editor.playing) {
@@ -208,58 +216,92 @@ private fun ClosePanelWithoutSelection(editor: Editor, ui: EditorUi) {
     val met = when (ui.panel?.need) {
         Need.Clip -> timeline.selectedClip != null
         Need.Item -> timeline.selectedItems.isNotEmpty()
-        else -> true
+        else -> ui.panel != Panel.Fit || ui.stillFits(timeline)
     }
     LaunchedEffect(met) { if (!met) ui.closePanel() }
 }
 
 @Composable
-private fun Body(editor: Editor, ui: EditorUi, height: Dp, pick: (ImportTarget) -> Unit) {
+private fun Body(editor: Editor, ui: EditorUi, width: Dp, height: Dp, pick: (ImportTarget) -> Unit) {
     val panel = ui.panel
+    // In the toolbar's place and hardly higher, it takes nothing from the timeline.
+    val large = panel.takeIf { it != Panel.Fit }
     // Touching these would part the voice from the picture.
     val recording by remember(editor) { derivedStateOf { editor.voiceOver != null } }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().weight(1f).background(Palette.Gutter)) {
-            PreviewArea(editor, Modifier.fillMaxSize().clipToBounds())
-            if (recording) HandsOff(0f)
-            Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (editor.importing) Working(stringResource(R.string.shell_importing), editor.importProgress, editor::cancelImport)
-                val captions = editor.jobs.captions
-                if (captions?.done == false && panel != Panel.AutoCaptions) {
-                    // Nobody knows how long the other stages take.
-                    val progress = captions.progress.takeIf { captions.stage == "downloading" || captions.stage == "listening" }
-                    Working(stringResource(R.string.shell_captioning), progress, { editor.cancel("captions") }) { ui.open(Panel.AutoCaptions) }
-                }
-                MessageBar(editor.message, { editor.message = null })
+    val timeline = editor.timeline
+    val touched = ui.touched
+    val need = stillWhile(touched, remember(timeline, editor.catalog) { timeline.need(editor.catalog) })
+    val offMain = stillWhile(touched, timeline.hasSelectionOffMain)
+    // The first picture may arrive under a finger, and bring its shape.
+    val ratio = stillWhile(touched, timeline.ratio)
+    val typing = isTyping()
+    val split = split(width, height, ratio, need, large, offMain, typing, isShortScreen())
+    SplitLayout(
+        split,
+        state = listOf(ratio, need.all, panel, offMain, typing),
+        modifier = Modifier.fillMaxSize().watchTouch { ui.touched = it },
+        preview = {
+            Box(Modifier.fillMaxSize().background(Palette.Gutter)) {
+                PreviewArea(editor, Modifier.fillMaxSize().clipToBounds())
+                if (recording) HandsOff(0f)
+                Notices(editor, ui)
             }
-        }
-        Transport(editor, ui)
-        if (ui.fullScreen) return@Column
-
-        if (panel == null || height >= RoomForTimeline) {
-            // The timeline gets shorter to keep the preview in sight above an open panel,
-            // but the row being worked on isn't left half under the main track.
-            val most = when {
-                panel == null -> height * 0.38f
-                editor.timeline.hasSelectionOffMain -> maxOf(height * 0.17f, TwoRows)
-                else -> height * 0.17f
+        },
+        middle = {
+            Column {
+                if (split.showsTransport) Transport(editor, ui)
+                if (split.showsScrubBar) ScrubBar(editor)
             }
-            Box(Modifier.fillMaxWidth().heightIn(max = most).background(Palette.Background).clipToBounds()) {
+        },
+        timeline = {
+            Box(Modifier.fillMaxSize().background(Palette.Background).clipToBounds()) {
                 TimelineView(
                     editor,
+                    compact = large != null,
                     onAdd = { ui.openImport(ImportTarget.Main) },
                     onCut = { clip -> ui.openTransitions(clip.id) },
                 )
                 if (recording) HandsOff(0.5f)
             }
-        } else if (height >= RoomForScrubbing) {
-            ScrubBar(editor)
+        },
+        bottom = {
+            Box(Modifier.fillMaxWidth().background(Palette.Card)) {
+                if (panel == null) Toolbar(editor, ui, pick) else PanelHost(panel, editor, ui::closePanel)
+            }
+        },
+    )
+}
+
+/** What is under way, and what there is to say, over the preview. */
+@Composable
+private fun BoxScope.Notices(editor: Editor, ui: EditorUi) {
+    Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (editor.importing) Working(stringResource(R.string.shell_importing), editor.importProgress, editor::cancelImport)
+        val captions = editor.jobs.captions
+        if (captions?.done == false && ui.panel != Panel.AutoCaptions) {
+            // Nobody knows how long the other stages take.
+            val progress = captions.progress.takeIf { captions.stage == "downloading" || captions.stage == "listening" }
+            Working(stringResource(R.string.shell_captioning), progress, { editor.cancel("captions") }) { ui.open(Panel.AutoCaptions) }
         }
-        if (panel == null) {
-            Box(Modifier.fillMaxWidth().background(Palette.Card)) { Toolbar(editor, ui, pick) }
-        } else {
-            Box(Modifier.fillMaxWidth().height(height * 0.4f)) { PanelHost(panel, editor, ui::closePanel) }
-        }
+        MessageBar(editor.message, { editor.message = null })
+    }
+}
+
+/** Clips just added that have another shape than the frame: asks how they should sit in it, once. */
+@Composable
+private fun OfferFit(editor: Editor, ui: EditorUi) {
+    var offered by remember { mutableStateOf(emptyList<Long>()) }
+    val added = editor.added
+    // Nor does it take the place of the tools under a finger.
+    val free = ui.panel == null && !ui.touched
+    LaunchedEffect(added, free) {
+        if (!free || added === offered) return@LaunchedEffect
+        offered = added
+        val clips = editor.timeline.misfits.map { it.id }.filter { it in added }
+        if (clips.isEmpty()) return@LaunchedEffect
+        ui.openFit(clips, editor.timeline)
+        // What was added last is selected, and may be one that fits: it isn't what this is about.
+        if (editor.timeline.selection.any { it !in clips }) editor.selectNone()
     }
 }
 
@@ -307,21 +349,17 @@ private fun TopBar(editor: Editor, ui: EditorUi, onClose: () -> Unit) {
         IconAction(R.drawable.ic_x, stringResource(R.string.shell_close), onClose)
         IconAction(R.drawable.ic_undo_2, stringResource(R.string.shell_undo), editor::undo, enabled = timeline.canUndo)
         IconAction(R.drawable.ic_redo_2, stringResource(R.string.shell_redo), editor::redo, enabled = timeline.canRedo)
+        val name = ratioName(timeline.ratio)
+        val told = "${stringResource(R.string.shell_format)}, $name"
         // With large letters on a narrow phone, this is what gets shorter.
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             TextButton(
                 { ui.open(Panel.Format) },
-                Modifier.heightIn(min = Space.touch),
+                Modifier.heightIn(min = Space.touch).semantics { contentDescription = told },
                 contentPadding = PaddingValues(horizontal = Space.sm),
             ) {
-                val aspect = timeline.aspect
-                Text(
-                    editor.catalog.aspects.firstOrNull { it.value == aspect }?.label ?: aspect,
-                    color = Palette.Foreground,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                FrameShape(timeline.ratio, 20.dp, Palette.Foreground)
+                FitText(name, Palette.Foreground, MaterialTheme.typography.labelLarge, Modifier.padding(start = Space.sm).clearAndSetSemantics {})
             }
         }
         ExportButton(ui.export.summary(editor), enabled = timeline.duration > 0) { ui.open(Panel.Export) }
@@ -371,23 +409,28 @@ private fun Transport(editor: Editor, ui: EditorUi) {
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
         )
-        IconAction(
-            if (editor.playing) R.drawable.ic_pause else R.drawable.ic_play,
-            stringResource(if (editor.playing) R.string.shell_pause else R.string.shell_play),
-            editor::togglePlay,
-            enabled = editor.timeline.duration > 0,
-            iconSize = 26.dp,
-        )
+        PlayButton(editor)
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
-            if (!ui.fullScreen) KeyframeButton(editor)
+            KeyframeButton(editor)
+            if (editor.timeline.covered != null) CoveredToggle(ui)
             IconAction(
-                if (ui.fullScreen) R.drawable.ic_minimize else R.drawable.ic_maximize,
-                stringResource(if (ui.fullScreen) R.string.shell_exit_full_screen else R.string.shell_full_screen),
-                { ui.fullScreen = !ui.fullScreen },
+                R.drawable.ic_maximize, stringResource(R.string.shell_full_screen), { ui.fullScreen = true },
+                enabled = editor.timeline.duration > 0,
             )
         }
     }
+}
+
+/** Not over the picture: beside a 2:3 frame, or on a very tall phone, there is no room for it. */
+@Composable
+private fun CoveredToggle(ui: EditorUi) {
+    val told = stringResource(if (ui.showsCovered) R.string.timeline_on else R.string.timeline_off)
+    IconAction(
+        R.drawable.ic_frame, stringResource(R.string.shell_covered), { ui.showsCovered = !ui.showsCovered },
+        Modifier.semantics { stateDescription = told },
+        tint = if (ui.showsCovered) Palette.Primary else Palette.MutedForeground,
+    )
 }
 
 // --- Tools ----------------------------------------------------------------
@@ -511,7 +554,10 @@ private fun clipTools(editor: Editor, ui: EditorUi, clip: Clip): List<Tool> {
     val several = timeline.selection.size > 1
     // A photo or freeze frame has no speed or direction.
     fun moving(tool: Tool?) = tool.takeIf { !clip.held }
+    val misfits = timeline.misfits.map { it.id }
     return listOfNotNull(
+        Tool(R.drawable.ic_expand, R.string.shell_fit) { ui.openFit(misfits.filter { it in timeline.selection }, timeline) }
+            .takeIf { clip.id in misfits && !timeline.isLocked(clip) },
         Tool(R.drawable.ic_square_split_horizontal, R.string.shell_split, action = editor::split),
         Tool(R.drawable.ic_trash_2, R.string.shell_delete, action = editor::delete),
         Tool(R.drawable.ic_arrow_left_to_line, R.string.shell_trim_start) { editor.trimToPlayhead(Edge.Start) },
@@ -535,7 +581,6 @@ private fun clipTools(editor: Editor, ui: EditorUi, clip: Clip): List<Tool> {
             Tool(R.drawable.ic_audio_waveform, R.string.shell_duck, on = it.duck) { editor.setDuck(it.id, !it.duck) }
         },
         Tool(R.drawable.ic_unlink, R.string.shell_detach_audio) { editor.detachAudio(clip.id) }.takeIf { clip.canDetachAudio },
-        picture(Tool(R.drawable.ic_expand, R.string.shell_fill, on = clip.fill) { editor.setFit(clip.id, !clip.fill, several) }).takeIf { onMain },
         moving(picture(Tool(R.drawable.ic_rewind, R.string.shell_reverse, on = clip.reversed) { editor.setReversed(clip.id, !clip.reversed, several) })),
         moving(picture(Tool(R.drawable.ic_snowflake, R.string.shell_freeze) { editor.freeze() })).takeIf { onMain },
         picture(Tool(R.drawable.ic_layers, R.string.shell_overlay) { editor.liftToOverlay(clip.id) }).takeIf { onMain },
@@ -597,5 +642,6 @@ private fun PanelHost(panel: Panel, editor: Editor, onClose: () -> Unit) {
         Panel.Music -> MusicPanel(editor, onClose)
         Panel.Export -> ExportPanel(editor, onClose)
         Panel.Format -> FormatPanel(editor, onClose)
+        Panel.Fit -> FitPanel(editor, onClose)
     }
 }

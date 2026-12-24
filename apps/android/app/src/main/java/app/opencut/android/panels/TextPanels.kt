@@ -1,9 +1,13 @@
 package app.opencut.android.panels
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +28,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
@@ -35,9 +41,11 @@ import app.opencut.android.ItemKind
 import app.opencut.android.Panel
 import app.opencut.android.R
 import app.opencut.android.StyleChoice
+import app.opencut.android.isShortScreen
 import app.opencut.android.patch
 import app.opencut.android.ui.ChipRow
 import app.opencut.android.ui.Hint
+import app.opencut.android.ui.IconAction
 import app.opencut.android.ui.Palette
 import app.opencut.android.ui.PanelFrame
 import app.opencut.android.ui.PickGrid
@@ -82,15 +90,30 @@ fun TextEditPanel(editor: Editor, onClose: () -> Unit) {
         }
     }
     val shape = item?.shape != null
-    PanelFrame(stringResource(if (fresh) R.string.text_new else R.string.text_edit), onClose, scroll = false) {
-        // As tall as there is room for: with the keyboard up that is about two lines.
+    val title = stringResource(if (fresh) R.string.text_new else R.string.text_edit)
+    val field: @Composable (Modifier) -> Unit = { modifier ->
         OutlinedTextField(
             words.value,
             words::type,
-            Modifier.fillMaxWidth().weight(1f).focusRequester(focus),
+            modifier.focusRequester(focus),
             placeholder = { Text(stringResource(if (shape) R.string.text_shape_words else R.string.text_placeholder)) },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
+    }
+    if (isShortScreen()) {
+        // The picture needs the title's line more.
+        Row(
+            Modifier.fillMaxSize().background(Palette.Card).padding(start = Space.lg, end = Space.xs, bottom = Space.xs)
+                .semantics { paneTitle = title },
+        ) {
+            field(Modifier.weight(1f).fillMaxHeight())
+            IconAction(R.drawable.ic_check, stringResource(R.string.shell_done), onClose, tint = Palette.Primary)
+        }
+        return
+    }
+    PanelFrame(title, onClose, scroll = false) {
+        // As tall as there is room for: with the keyboard up that is about two lines.
+        field(Modifier.fillMaxWidth().weight(1f))
     }
 }
 
@@ -286,7 +309,7 @@ private fun Styling.SpacingTab() {
 
 internal fun Styling.resetPlace() = set("scale" to 1.0, "rotation" to 0.0, "opacity" to 1.0)
 
-/** Where it sits; texts and shapes are also dragged on the preview. */
+/** Where it sits; what has a place of its own is also dragged on the preview. */
 @Composable
 internal fun Styling.PlaceTab() {
     if (captions) {
@@ -298,8 +321,8 @@ internal fun Styling.PlaceTab() {
     }
     items.singleOrNull()?.let { item ->
         val (x, y) = item.anchor ?: return@let
-        AnchorSlider(stringResource(R.string.text_across), x) { editor.placeText(item.id, it, y, live = true) }
-        AnchorSlider(stringResource(R.string.text_down), y) { editor.placeText(item.id, x, it, live = true) }
+        AnchorSlider(stringResource(R.string.text_across), x) { editor.placeItem(item.kind, item.id, it, y, live = true) }
+        AnchorSlider(stringResource(R.string.text_down), y) { editor.placeItem(item.kind, item.id, x, it, live = true) }
     }
     val limits = editor.catalog.limits.textScale
     StyleSlider(stringResource(R.string.text_scale), "scale", limits.start..minOf(3.0, limits.endInclusive), 1.0) { it.scale }

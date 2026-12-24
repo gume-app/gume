@@ -474,13 +474,17 @@ private tailrec fun Context.activity(): Activity? = when (this) {
     else -> null
 }
 
+/** How many things keep the screen on: one that ends must not end the others'. */
+private var awake = 0
+
 /** For what must not be cut short by the screen going dark. */
 @Composable
 internal fun KeepScreenOn() {
     val view = LocalView.current
     DisposableEffect(view) {
+        awake++
         view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
+        onDispose { view.keepScreenOn = --awake > 0 }
     }
 }
 

@@ -48,7 +48,7 @@
     <string name="shell_sound_tools">Som</string>
     <string name="shell_beats">Batidas</string>
     <string name="shell_duck">Abaixar com voz</string>
-    <string name="shell_fill">Preencher</string>
+    <string name="shell_fit">Enquadrar</string>
     <string name="shell_replace">Substituir</string>
     <string name="shell_edit_text">Editar</string>
     <string name="shell_style">Estilo</string>
@@ -73,4 +73,6 @@
     <string name="shell_not_saved_text">O celular pode estar cheio. Se fechar agora, você perde tudo desde o último salvamento.</string>
     <string name="shell_try_again">Tentar de novo</string>
     <string name="shell_close_unsaved">Fechar sem salvar</string>
+    <string name="shell_covered">Mostrar o que os apps cobrem</string>
+    <string name="shell_controls">Mostrar ou esconder os controles</string>
 </resources>

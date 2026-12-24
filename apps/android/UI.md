@@ -8,7 +8,9 @@ How the Compose side is laid out. What the panels may ask of the engine is in [P
 | `HomeScreen.kt`, `Projects.kt` | the start screen; project files, their pictures and lengths |
 | `EditorScreen.kt` | top bar, transport, toolbar, panel host, Back, autosave |
 | `EditorUi.kt` | `Panel`, `EditorUi` (what is open, the export settings), `LocalEditorUi` |
+| `EditorLayout.kt` | how the height is shared between the preview, the timeline and the panel |
 | `PreviewArea.kt`, `TimelineView.kt` | the two big areas |
+| `FullScreen.kt` | the video alone, the way up that suits it, with controls that fade |
 | `preview/` | what fingers do to the picture (`PreviewHands`), boxes that may be turned |
 | `timeline/` | where things are (`Rows`), gestures (`Hands`, `Drags`), drawing (`Paint`), track heads and their menu (`Heads`), `ScrubBar`, the timeline as one line, and `TimelineState`: zoom, scroll, snapping, choosing several |
 | `panels/*.kt` | what opens in place of the toolbar |
@@ -23,7 +25,7 @@ Every panel is `@Composable fun XPanel(editor: Editor, onClose: () -> Unit)` in 
 - `TextPanels.kt`: `TextEditPanel` `TextStylePanel` `TextAnimationPanel` `TextTemplatesPanel`; `ShapePanels.kt`: `ShapesPanel`; `CaptionPanels.kt`: `CaptionsListPanel`; `AutoCaptionsPanel.kt`: `AutoCaptionsPanel`; what they share is in `TextPieces.kt`
 - `LookPanels.kt`: `FiltersPanel` `AdjustPanel` `EffectsPanel` `TransformPanel` `MaskPanel` `ChromaKeyPanel` `BlendPanel` `BackgroundPanel` `AnimationsPanel` `KeyframesPanel` `TransitionsPanel` `SpeedPanel`, and `KeyframeButton(editor)` for the transport row
 - `SoundPanels.kt`: `VolumePanel` `SoundToolsPanel` `VoiceOverPanel` `BeatsPanel` `MusicPanel`
-- `ExportPanel.kt`: `ExportPanel` `FormatPanel`
+- `ExportPanel.kt`: `ExportPanel`; `FormatPanels.kt`: `FormatPanel`, and `FitPanel` for clips of another shape than the frame
 
 1. Write the panel inside `PanelFrame`.
 2. Add it to the `…PanelsReady` set at the top of its file. **Until then the toolbar has no button
@@ -31,7 +33,7 @@ Every panel is `@Composable fun XPanel(editor: Editor, onClose: () -> Unit)` in 
 3. Put its texts in `strings_<area>.xml` (`text`, `look`, `sound`, `export`, `media`), in both
    `values/` and `values-pt/`, names starting with `<area>_`.
 
-A panel fills the space it is given (about 40% of the height) and never opens a modal sheet, so the
+A panel fills the space it is given (36 to 44% of the height; `FitPanel` alone is as high as its content) and never opens a modal sheet, so the
 preview stays in sight. The shell closes a panel whose `Need` (a clip, or a text or caption) is no
 longer selected; still, read the selection with `?: return`, since it may go a frame earlier.
 Selecting another clip keeps the panel open: `remember(clip.id)` whatever belongs to the clip.
@@ -40,10 +42,28 @@ Selecting another clip keeps the panel open: `remember(clip.id)` whatever belong
 `openTransitions(clipBefore)`, `closePanel()`; `cut` is the clip before the cut being edited,
 `importTarget` where imports go, `export` the export settings the top bar sums up.
 
-`PreviewArea(editor, modifier)` gets a fixed size to fill. `TimelineView(editor, onAdd, onCut)` gets a
-greatest height: 38% of the screen, 17% while a panel is open (room for two rows when what is selected is not on the main track). It fills it, so the preview
-keeps its size, and scrolls its tracks; the main one never leaves. `LocalEditorUi.current.timeline` is its state.
-On short screens (under 620dp) an open panel leaves only a `ScrubBar` in its place, and nothing under 420dp, as with the keyboard up.
+`PreviewArea(editor, modifier, alone)` and `TimelineView(editor, compact, onAdd, onCut)` fill what `SplitLayout` gives them;
+`LocalEditorUi.current.timeline` is the timeline's state. `split()` in `EditorLayout.kt` decides, from the shape of the frame:
+
+- A **tall** frame gets what the timeline can do without: the timeline is as high as its ruler and rows, up to about a third, and
+  scrolls beyond that. A **wide** one gets the height its width asks for, and the timeline the rest.
+- With a panel open the timeline stays, compact, if the whole frame fits above it. If not, a `ScrubBar` takes its place, except for
+  panels about moments (`Panel.timed`: keyframes, beats, transitions, voice-over, music) on screens of 620dp or more.
+- With the keyboard up the panel shrinks to what is being typed (on a screen under 700dp to one line, and a tall frame takes the top bar's place too), and the transport and scrub bar show only where they take nothing from the frame.
+- Heights move smoothly, and never while a finger is down (`ui.touched`, `stillWhile`).
+
+## Tall and wide videos
+
+- `timeline.ratio` is the frame's; `timeline.misfits` are the main clips of another shape. `FitPanel` opens by itself, once, for
+  misfits just added, and is the first tool of such a clip. It changes nothing until something is picked, and then only the clips
+  it was opened for (`ui.fitting`) unless "All" is.
+- `timeline.covered` (tall frames only) is what TikTok, Reels and Shorts lay over the picture. The preview draws it with
+  `ui.showsCovered` (the button beside full screen), or while a text or caption is dragged over it. It is a guide, never part of the video.
+- The handles of something small are a little outside it, so that they don't hide a short word (`PreviewHands.handles`, for drawing
+  and touching alike). With the keyboard up there are none.
+- Full screen turns the phone for a wide frame only. The app is portrait otherwise: `MainActivity` says so again when it starts, since
+  the system remembers the last orientation asked for.
+
 During a voice-over the timeline and the preview take no touches.
 
 ## Files the app keeps
@@ -73,6 +93,8 @@ TextDialog(title, value, confirm, onConfirm, onDismiss, blank: String?)   // bla
 ProgressDialog(title, progress: Float?, onCancel: (() -> Unit)?, detail)
 MessageBar(message, onDismiss, modifier)      // the shell shows editor.message with it
 rememberTick(): () -> Unit                    // haptic tick, for snaps
+FrameShape(ratio, side, color)                // the outline of a frame
+ratioName(Float): String                      // "9:16", or "9:19.5" for what has no name
 percent(Float): String; rgb(Long): Color; hex(Long): String
 ```
 

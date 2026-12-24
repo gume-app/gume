@@ -4,19 +4,28 @@ title: "[BUG] "
 labels: bug
 body:
   - type: input
-    id: Platform
+    id: version
     attributes:
-      label: Platform
-      description: Please enter the platform on which you encountered the bug.
-      placeholder: e.g. Windows 11, Ubuntu 14.04
+      label: OpenCut version
+      placeholder: e.g. 0.12.1
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: System
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Android
     validations:
       required: true
   - type: input
-    id: Browser
+    id: device
     attributes:
-      label: Browser
-      description: Please enter the browser on which you encountered the bug.
-      placeholder: e.g. Chrome 137, Firefox 137, Safari 17
+      label: System version and device
+      placeholder: e.g. Windows 11, MacBook Air M2 on macOS 26, Galaxy S23 on Android 16
     validations:
       required: true
   - type: textarea

@@ -1,11 +1,5 @@
-⚠️ READ BEFORE SUBMITTING ⚠️
+## What changes
 
-We are not currently accepting PRs except for critical bugs.
+## How it was checked
 
-If this is a bug fix:
-- [ ] I've opened an issue first
-- [ ] This was approved by a maintainer
-
-If this is a feature:
-
-This PR will be closed. Please open an issue to discuss first.
+<!-- For a bigger change, please open an issue first: https://github.com/St3rbenK/OpenCut/issues -->

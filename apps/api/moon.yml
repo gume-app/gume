@@ -22,3 +22,5 @@ tasks:
     command: 'bun run deploy'
     deps:
       - '~:build'
+    options:
+      runInCI: false  # publishes: only by hand, never from a pull request

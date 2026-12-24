@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -43,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -205,10 +205,14 @@ private fun ProjectCard(
     val modified = remember(project) { project.lastModified() }
     val peek by produceState<ProjectPeek?>(null, project, modified) { value = peek(context, project) }
     Column(Modifier.clip(Radius.md).background(Palette.Card).clickable(role = Role.Button, onClick = onOpen)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(Palette.Secondary), contentAlignment = Alignment.Center) {
+        // Square, so that a tall video and a wide one are as large.
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).background(Palette.Gutter), contentAlignment = Alignment.Center) {
             val picture = peek?.picture
             if (picture != null) {
-                Image(remember(picture) { picture.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Image(
+                    remember(picture) { picture.asImageBitmap() }, null,
+                    Modifier.fillMaxSize().padding(Space.sm).wrapContentSize().aspectRatio(picture.width.toFloat() / picture.height).clip(Radius.sm),
+                )
             } else {
                 Icon(painterResource(R.drawable.ic_film), null, tint = Palette.MutedForeground)
             }

@@ -31,6 +31,8 @@ import org.json.JSONObject
 import java.io.File
 
 private const val PREVIEW_SIDE = 720
+/** At rest there is time for more. */
+private const val STILL_SIDE = 1080
 /** While a finger moves: coming quickly matters more than detail. */
 private const val MOVING_SIDE = 480
 /** Cards of looks are about 80dp wide. */
@@ -120,7 +122,7 @@ class Editor(private val context: Context, scope: CoroutineScope) {
         alive.update { it + 1 }
         work.launch(Dispatchers.Default) {
             for (time in frames) {
-                val side = if (moving || dragging) MOVING_SIDE else PREVIEW_SIDE
+                val side = if (moving || dragging) MOVING_SIDE else if (playing) PREVIEW_SIDE else STILL_SIDE
                 val bitmap = Engine.toBitmap(Engine.renderFrame(handle, time, side, side))
                 val found = if (playing) null else parseBoxes(ask(patch("op" to "boxes", "at" to time)))
                 withContext(Dispatchers.Main) {
@@ -410,10 +412,21 @@ class Editor(private val context: Context, scope: CoroutineScope) {
         bringIn(uris) { files ->
             val reply = edited("import", "paths" to files.map { it.absolutePath }, "target" to target, "at" to at)
             // The others are in.
-            val failed = reply.optJSONObject("result")?.optInt("failed") ?: 0
+            val result = reply.optJSONObject("result")
+            val failed = result?.optInt("failed") ?: 0
+            brought(result)
             if (failed > 0) message = context.resources.getQuantityString(R.plurals.media_unreadable, failed, failed)
             reply
         }
+    }
+
+    /** The clips that the last import or media from the library brought, for what is worth offering about them. */
+    var added by mutableStateOf(emptyList<Long>())
+        private set
+
+    private fun brought(result: JSONObject?) {
+        val one = result?.optLong("clip")?.takeIf { it > 0 }
+        added = result?.optJSONArray("clips")?.let { ids -> List(ids.length(), ids::getLong) } ?: listOfNotNull(one)
     }
 
     private val importTurn = Mutex()
@@ -484,10 +497,10 @@ class Editor(private val context: Context, scope: CoroutineScope) {
         return copied
     }
 
-    fun addMedia(media: Long, place: Place) { edit("add_media", "media" to media, "place" to place.toJson(), "at" to playhead) }
+    fun addMedia(media: Long, place: Place) = brought(edit("add_media", "media" to media, "place" to place.toJson(), "at" to playhead))
 
     /** [target] as for [import]: "audio" takes only the sound of a video. */
-    fun addMedia(media: Long, target: String) { edit("add_media", "media" to media, "target" to target, "at" to playhead) }
+    fun addMedia(media: Long, target: String) = brought(edit("add_media", "media" to media, "target" to target, "at" to playhead))
 
     fun replaceMedia(clip: Long, media: Long) { edit("replace_media", "id" to clip, "media" to media) }
 
@@ -607,6 +620,11 @@ class Editor(private val context: Context, scope: CoroutineScope) {
         slide(live, "fades", "id" to id, "in" to fadeIn, "out" to fadeOut)
 
     fun setFit(id: Long, fill: Boolean, together: Boolean = false) { edit("fit", "id" to id, "fill" to fill, "together" to together) }
+
+    /** Main-track clips, along with what is [behind] them when given. One step. */
+    fun setFit(ids: Collection<Long>, fill: Boolean, behind: Background? = null) {
+        edit("fit", "ids" to ids, "fill" to fill, "background" to behind)
+    }
 
     fun setReversed(id: Long, on: Boolean, together: Boolean = false) { edit("reverse", "id" to id, "on" to on, "together" to together) }
 
@@ -836,8 +854,9 @@ class Editor(private val context: Context, scope: CoroutineScope) {
     /** On the selected captions, or on all when none is. */
     fun applyTemplate(template: String) { edit("apply_template", "template" to template) }
 
-    /** The center of a text or shape, in fractions of the frame. */
-    fun placeText(id: Long, x: Double, y: Double, live: Boolean = false) = slide(live, "move_text", "id" to id, "x" to x, "y" to y)
+    /** Its center, in fractions of the frame. For captions, only those with an [Item.anchor]. */
+    fun placeItem(kind: ItemKind, id: Long, x: Double, y: Double, live: Boolean = false) =
+        slide(live, "move_text", "kind" to kind.key, "id" to id, "x" to x, "y" to y)
 
     /** While [live], [delta] is the total since the drag began. */
     fun trimItem(kind: ItemKind, id: Long, edge: Edge, delta: Double, live: Boolean = false) =

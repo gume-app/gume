@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 mod catalog;
 mod clips;
 mod command;
+mod framing;
 mod jobs;
 mod library;
 mod selection;
@@ -264,6 +265,9 @@ pub struct Session {
     revision: u64,
     /// Goes up when the edit itself changes.
     edits: u64,
+    /// Measures texts. The preview has its own, so neither waits for the other.
+    painter: Painter,
+    shrunk: Option<framing::Shrunk>,
 }
 
 fn empty() -> EditState {
@@ -291,6 +295,8 @@ impl Default for Session {
             jobs: jobs::Jobs::default(),
             revision: 0,
             edits: 0,
+            painter: Painter::default(),
+            shrunk: None,
         }
     }
 }
@@ -465,6 +471,7 @@ impl Session {
                     return Err(problem("cannot_read", "There are no captions in that file"));
                 }
                 self.captions.replace_all(cues);
+                self.settle_captions(&self.caption_ids());
             }
             "aspect" => {
                 let wanted = command.text("value")?;

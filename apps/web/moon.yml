@@ -25,8 +25,12 @@ tasks:
     inputs:
       - 'src/**/*'
       - 'tsconfig.json'
+    options:
+      runInCI: false  # there are no tests yet, and vitest fails without any
 
   deploy:
     command: 'bun run deploy'
     deps:
       - '~:build'
+    options:
+      runInCI: false  # publishes: only by hand, never from a pull request

@@ -58,31 +58,22 @@ import app.opencut.android.ui.PrimaryButton
 import app.opencut.android.ui.Space
 import app.opencut.android.ui.rememberTick
 
-/** Under this height the timeline makes do with less: a panel is open. */
-private val Compact = 190.dp
-
 /**
  * The timeline. The playhead stays in the middle and the tracks slide under
  * it. One finger scrubs, or scrolls the tracks; two zoom. A tap selects,
  * the edges of what is selected trim it, and holding still lifts a clip, a
  * text, a keyframe or a whole track, to be put somewhere else.
  *
- * It fills the height it may have, so the preview above keeps its size as
- * tracks come and go. `timeline/` has the parts: `Rows` where things are,
+ * It fills the height it is given (see `EditorLayout`). [compact] is for
+ * the little room above an open panel. `timeline/` has the parts: `Rows` where things are,
  * `Hands` and `Drags` what fingers do, `Paint` and `Heads` what is seen.
  */
 @Composable
-fun TimelineView(editor: Editor, onAdd: () -> Unit, onCut: (Clip) -> Unit, modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val compact = maxHeight < Compact
-        Box(Modifier.fillMaxWidth().height(if (maxHeight.value.isFinite()) maxHeight else 300.dp)) {
-            val timeline = editor.timeline
-            if (timeline.main.isEmpty() && timeline.lanes.isEmpty() && timeline.texts.isEmpty() && timeline.captions.isEmpty()) {
-                Empty(compact, onAdd)
-            } else {
-                Tracks(editor, LocalEditorUi.current.timeline, compact, onAdd, onCut)
-            }
-        }
+fun TimelineView(editor: Editor, compact: Boolean, onAdd: () -> Unit, onCut: (Clip) -> Unit) {
+    if (editor.timeline.isEmpty) {
+        Empty(compact, onAdd)
+    } else {
+        Tracks(editor, LocalEditorUi.current.timeline, compact, onAdd, onCut)
     }
 }
 

@@ -11,7 +11,11 @@ import app.opencut.android.timeline.TimelineState
 enum class Need { Nothing, Clip, Item }
 
 /** Everything that can take the place of the bottom toolbar. EditorScreen's `PanelHost` shows each. */
-sealed class Panel(val need: Need = Need.Nothing) {
+sealed class Panel(
+    val need: Need = Need.Nothing,
+    /** It is about moments: the timeline stays above it, even where that makes the picture small. */
+    val timed: Boolean = false,
+) {
     // panels/MediaPanel.kt
     data object Import : Panel()
     data object Library : Panel()
@@ -36,20 +40,23 @@ sealed class Panel(val need: Need = Need.Nothing) {
     data object Blend : Panel(Need.Clip)
     data object Background : Panel(Need.Clip)
     data object Animations : Panel(Need.Clip)
-    data object Keyframes : Panel(Need.Clip)
+    data object Keyframes : Panel(Need.Clip, timed = true)
     data object Speed : Panel(Need.Clip)
-    data object Transitions : Panel()
+    data object Transitions : Panel(timed = true)
 
     // panels/SoundPanels.kt
     data object Volume : Panel(Need.Clip)
     data object SoundTools : Panel(Need.Clip)
-    data object Beats : Panel(Need.Clip)
-    data object VoiceOver : Panel()
-    data object Music : Panel()
+    data object Beats : Panel(Need.Clip, timed = true)
+    data object VoiceOver : Panel(timed = true)
+    data object Music : Panel(timed = true)
 
     // panels/ExportPanel.kt
     data object Export : Panel()
+
+    // panels/FormatPanels.kt. Fit is only as high as it needs to be, in place of the toolbar.
     data object Format : Panel()
+    data object Fit : Panel()
 }
 
 /** The tools behind a category of the main toolbar. */
@@ -88,6 +95,19 @@ class EditorUi {
     var cut by mutableStateOf<Long?>(null)
         private set
 
+    /** For Panel.Fit: the clips it was opened for. */
+    var fitting by mutableStateOf(emptyList<Long>())
+        private set
+
+    /** What was selected when it opened. It goes when something else is picked. */
+    private var fittingFrom: Any? = null
+
+    /** Whether a finger is down anywhere in the editor: nothing moves under it. */
+    var touched by mutableStateOf(false)
+
+    /** Whether the preview of a tall video shows what the apps it is for lay over it. */
+    var showsCovered by mutableStateOf(false)
+
     /** Kept while the panel is closed; the top bar sums them up. */
     var export by mutableStateOf(ExportOptions())
 
@@ -104,6 +124,18 @@ class EditorUi {
         cut = clipBefore
         open(Panel.Transitions)
     }
+
+    fun openFit(clips: List<Long>, timeline: Timeline) {
+        fitting = clips
+        fittingFrom = timeline.picked()
+        open(Panel.Fit)
+    }
+
+    /** Whether Panel.Fit still has something to say. */
+    fun stillFits(timeline: Timeline): Boolean = timeline.misfits.any { it.id in fitting } &&
+        (timeline.picked() == fittingFrom || timeline.selectedItems.isEmpty() && timeline.selection.all { it in fitting })
+
+    private fun Timeline.picked() = selection to selectedItems.map { it.id }
 
     fun closePanel() {
         panel = null

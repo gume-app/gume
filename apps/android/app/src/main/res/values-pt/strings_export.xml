@@ -35,4 +35,10 @@
     <string name="export_retry">Tentar de novo</string>
     <string name="export_again">Voltar às opções</string>
     <string name="export_format">Formato</string>
+    <string name="export_misfits">Clipes de outro formato</string>
+    <string name="export_fit_blurred">Fundo desfocado</string>
+    <string name="export_fit_title">Este clipe tem outro formato</string>
+    <string name="export_fit_one">Este clipe</string>
+    <string name="export_fit_these">Estes (%1$d)</string>
+    <string name="export_fit_all">Todos (%1$d)</string>
 </resources>

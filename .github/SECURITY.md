@@ -1,28 +1,11 @@
-# Security Policy
+# Security
 
-## Supported Versions
+Please don't open a public issue for a security problem. Send a
+[private report](https://github.com/St3rbenK/OpenCut/security/advisories/new) instead, with:
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 1.x.x   | :white_check_mark: |
+- what the problem is and what someone could do with it
+- the steps to see it happen
+- the version of OpenCut and your system
 
-## Reporting a Vulnerability
-
-We take security vulnerabilities seriously. If you discover a security vulnerability within OpenCut, please send an email to security@opencut.app. All security vulnerabilities will be promptly addressed.
-
-Please do not report security vulnerabilities through public GitHub issues.
-
-### What to include in your report
-
-- Description of the vulnerability
-- Steps to reproduce
-- Potential impact
-- Any suggested fixes
-
-### Response timeline
-
-- We will acknowledge receipt within 48 hours
-- We will provide a detailed response within 5 business days
-- We will keep you updated on our progress
-
-Thank you for helping keep OpenCut secure!
+Fixes go into the newest version, so please check that the problem is still there in the
+[latest release](https://github.com/St3rbenK/OpenCut/releases).

@@ -4,15 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import app.opencut.android.Editor
 import app.opencut.android.Estimate
 import app.opencut.android.ExportOptions
@@ -42,10 +37,8 @@ import app.opencut.android.ui.ChipRow
 import app.opencut.android.ui.Hint
 import app.opencut.android.ui.Palette
 import app.opencut.android.ui.PanelFrame
-import app.opencut.android.ui.PickGrid
 import app.opencut.android.ui.PrimaryButton
 import app.opencut.android.ui.ProgressDialog
-import app.opencut.android.ui.Radius
 import app.opencut.android.ui.SecondaryButton
 import app.opencut.android.ui.SectionLabel
 import app.opencut.android.ui.Space
@@ -53,7 +46,7 @@ import app.opencut.android.ui.ValueSlider
 import kotlin.math.roundToInt
 
 /** The panels here that work. Until one is listed, the toolbar has no button for it. */
-val exportPanelsReady: Set<Panel> = setOf(Panel.Export, Panel.Format)
+val exportPanelsReady: Set<Panel> = setOf(Panel.Export, Panel.Format, Panel.Fit)
 
 /** The shortest part of a video that can be exported, in seconds. */
 private const val SHORTEST = 0.5
@@ -293,37 +286,3 @@ private fun Context.sending(uri: Uri) = Intent(Intent.ACTION_SEND)
 private fun Context.viewing(uri: Uri) = Intent(Intent.ACTION_VIEW)
     .setDataAndType(uri, typeOf(uri))
     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-
-// --- Format ---------------------------------------------------------------
-
-/** The shape of the video. */
-@Composable
-fun FormatPanel(editor: Editor, onClose: () -> Unit) {
-    val timeline = editor.timeline
-    val aspects = editor.catalog.aspects
-    val chosen = aspects.firstOrNull { it.value == timeline.aspect }
-    PanelFrame(stringResource(R.string.export_format), onClose, scroll = false) {
-        if (chosen != null) Hint(chosen.hint)
-        PickGrid(aspects, chosen, { if (it != chosen) editor.setAspect(it.value) }, { it.label }) { aspect ->
-            val ratio = ratioOf(aspect.value) ?: timeline.originalRatio()
-            Box(
-                Modifier
-                    .padding(Space.lg)
-                    .aspectRatio(ratio, matchHeightConstraintsFirst = ratio < 1)
-                    .border(2.dp, if (aspect == chosen) Palette.Primary else Palette.MutedForeground, Radius.sm),
-            )
-        }
-    }
-}
-
-/** "16:9" as a number; null for "Original". */
-private fun ratioOf(aspect: String): Float? {
-    val (width, height) = aspect.split(':').mapNotNull(String::toFloatOrNull).takeIf { it.size == 2 } ?: return null
-    return width / height
-}
-
-/** Of the first clip, which "Original" follows. */
-private fun Timeline.originalRatio(): Float {
-    val first = main.firstOrNull()?.let(::mediaOf)?.takeIf { it.width > 0 && it.height > 0 }
-    return (first?.let { it.width.toFloat() / it.height } ?: (16f / 9)).coerceIn(0.4f, 2.5f)
-}

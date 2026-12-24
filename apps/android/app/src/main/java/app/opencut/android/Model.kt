@@ -1,6 +1,8 @@
 package app.opencut.android
 
 import android.net.Uri
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -33,8 +35,24 @@ data class Timeline(
     val captions: List<Item> = emptyList(),
     val texts: List<Item> = emptyList(),
     val media: List<Media> = emptyList(),
+    /** What TikTok, Reels and Shorts lay over the picture; null unless the frame is tall. */
+    val covered: Covered? = null,
     val error: String? = null,
 ) {
+    /** Width over height, of the frame. */
+    val ratio: Float get() = width.toFloat() / height.coerceAtLeast(1)
+
+    /** The same of a clip's picture, as cropped. Null for a sound. */
+    fun ratioOf(clip: Clip): Float? {
+        val media = mediaOf(clip)?.takeIf { it.width > 0 && it.height > 0 } ?: return null
+        val crop = clip.look.crop
+        return (media.width * (1 - crop.left - crop.right) / (media.height * (1 - crop.top - crop.bottom))).toFloat()
+    }
+
+    /** Main-track clips of another shape than the frame: they leave bars, or lose their sides. */
+    val misfits: List<Clip>
+        get() = main.filter { clip -> ratioOf(clip)?.let { it / ratio !in 0.97f..1.03f } ?: false }
+
     val allClips: List<Clip> get() = main + lanes.flatMap { it.clips }
     val selectedClip: Clip? get() = clip(selected)
     val selectedClips: List<Clip> get() = allClips.filter { it.id in selection }
@@ -44,6 +62,8 @@ data class Timeline(
     val selectedItems: List<Item> get() = (captions + texts).filter { it.selected }
     /** Whether something selected has its row above or below the main track. */
     val hasSelectionOffMain: Boolean get() = selectedItems.isNotEmpty() || selection.any { id -> main.none { it.id == id } }
+    /** Whether there is nothing on it yet. */
+    val isEmpty: Boolean get() = main.isEmpty() && lanes.isEmpty() && texts.isEmpty() && captions.isEmpty()
     /** How many things are selected, of any kind. */
     val selectionSize: Int get() = selection.size + selectedItems.size
 
@@ -62,6 +82,24 @@ data class Timeline(
 
     /** Every beat shown, in timeline seconds: places to snap to. */
     val beatTimes: List<Double> get() = allClips.flatMap { clip -> clip.beats.map { clip.start + it } }.sorted()
+}
+
+/** Parts of the frame, in fractions of it: at the top, at the bottom, and a column on the right. */
+data class Covered(
+    val top: Float,
+    val bottom: Float,
+    /** Where the column starts across, and its top and bottom. */
+    val side: Triple<Float, Float, Float>,
+) {
+    /** The three of them in a frame of this [size]. */
+    fun areas(size: Size): List<Rect> {
+        val (from, high, low) = side
+        return listOf(
+            Rect(0f, 0f, size.width, top * size.height),
+            Rect(0f, (1 - bottom) * size.height, size.width, size.height),
+            Rect(from * size.width, high * size.height, size.width, low * size.height),
+        )
+    }
 }
 
 /** What the main track has besides its clips. Its id in commands is 0. */
@@ -279,6 +317,7 @@ data class Sound(
 
 /** A caption, a text or a shape. */
 data class Item(
+    val kind: ItemKind,
     val id: Long,
     val start: Double,
     val end: Double,
@@ -289,7 +328,7 @@ data class Item(
     /** What to call it on the timeline: its text, or a shape's name. */
     val title: String = text,
     val style: CaptionStyle = CaptionStyle(),
-    /** Center in the frame; null for captions, which sit at `style.position`. */
+    /** Center in the frame. Null for captions that sit at `style.position`: those not made in a tall frame. */
     val anchor: Pair<Double, Double>? = null,
     val shape: Shape? = null,
 )
@@ -755,9 +794,10 @@ private fun style(o: JSONObject): CaptionStyle {
     )
 }
 
-private fun item(o: JSONObject): Item {
+private fun item(kind: ItemKind, o: JSONObject): Item {
     val style = style(o.child("style"))
     return Item(
+        kind = kind,
         id = o.getLong("id"),
         start = o.getDouble("start"),
         end = o.getDouble("end"),
@@ -813,8 +853,12 @@ fun parseTimeline(o: JSONObject): Timeline {
                 volume = lane.optDouble("volume", 1.0),
             )
         },
-        captions = o.optJSONArray("captions").map(::item),
-        texts = o.optJSONArray("texts").map(::item),
+        captions = o.optJSONArray("captions").map { item(ItemKind.Caption, it) },
+        texts = o.optJSONArray("texts").map { item(ItemKind.Text, it) },
+        covered = o.optJSONObject("covered")?.let {
+            val side = it.optJSONArray("side").doubles().map(Double::toFloat)
+            Covered(it.getDouble("top").toFloat(), it.getDouble("bottom").toFloat(), Triple(side[0], side[1], side[2]))
+        },
         media = o.optJSONArray("media").map { m ->
             Media(
                 id = m.getLong("id"),

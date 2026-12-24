@@ -48,7 +48,7 @@
     <string name="shell_sound_tools">Sound</string>
     <string name="shell_beats">Beats</string>
     <string name="shell_duck">Duck</string>
-    <string name="shell_fill">Fill</string>
+    <string name="shell_fit">Fit in frame</string>
     <string name="shell_replace">Replace</string>
     <string name="shell_edit_text">Edit</string>
     <string name="shell_style">Style</string>
@@ -73,4 +73,6 @@
     <string name="shell_not_saved_text">The phone may be full. If you close now, everything since it was last saved is lost.</string>
     <string name="shell_try_again">Try again</string>
     <string name="shell_close_unsaved">Close without saving</string>
+    <string name="shell_covered">Show what the apps cover</string>
+    <string name="shell_controls">Show or hide the controls</string>
 </resources>

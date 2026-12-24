@@ -35,17 +35,18 @@ import kotlin.math.abs
 
 /**
  * The whole timeline as one line, for when a panel leaves no room for the
- * timeline itself. It shows where the selected clip is and its keyframes,
- * which the finger catches on.
+ * timeline itself. It shows where what is selected is and a clip's keyframes,
+ * which the finger catches on. [alone], over the video in full screen, it
+ * shows how much was played instead.
  */
 @Composable
-fun ScrubBar(editor: Editor) {
+fun ScrubBar(editor: Editor, alone: Boolean = false) {
     val tick = rememberTick()
     val name = stringResource(R.string.timeline_name)
     Canvas(
         Modifier
             .fillMaxWidth()
-            .background(Palette.Gutter)
+            .background(if (alone) Color.Transparent else Palette.Gutter)
             .height(Space.touch)
             // At the sides of the screen a scrub is ours, not the Back gesture's.
             .systemGestureExclusion()
@@ -58,7 +59,7 @@ fun ScrubBar(editor: Editor) {
                     fun go(x: Float) {
                         val length = editor.timeline.duration
                         val time = (x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) * length
-                        val key = keys(editor).minByOrNull { abs(it - time) }?.takeIf { abs(it - time) <= near * length }
+                        val key = keys(editor).takeIf { !alone }?.minByOrNull { abs(it - time) }?.takeIf { abs(it - time) <= near * length }
                         if (key != null && key != caught) tick()
                         caught = key
                         editor.seek(key ?: time)
@@ -93,12 +94,18 @@ fun ScrubBar(editor: Editor) {
         val thick = 6.dp.toPx()
         val top = (size.height - thick) / 2
         val round = CornerRadius(thick / 2)
-        drawRoundRect(Palette.Accent, Offset(0f, top), Size(size.width, thick), round)
-        editor.timeline.selectedClip?.let {
-            drawRoundRect(Palette.MutedForeground, Offset(x(it.start), top), Size(x(it.end) - x(it.start), thick), round)
+        drawRoundRect(if (alone) Color.White.copy(alpha = 0.3f) else Palette.Accent, Offset(0f, top), Size(size.width, thick), round)
+        val timeline = editor.timeline
+        val chosen = if (alone) {
+            listOf(0.0 to editor.playhead)
+        } else {
+            timeline.selectedItems.map { it.start to it.end } + listOfNotNull(timeline.selectedClip?.let { it.start to it.end })
+        }
+        for ((from, to) in chosen) {
+            drawRoundRect(if (alone) Palette.Primary else Palette.MutedForeground, Offset(x(from), top), Size(x(to) - x(from), thick), round)
         }
         val half = 4.dp.toPx()
-        for (key in keys(editor)) {
+        if (!alone) for (key in keys(editor)) {
             val at = Offset(x(key), size.height / 2)
             rotate(45f, at) { drawRect(Palette.Primary, at - Offset(half, half), Size(2 * half, 2 * half)) }
         }

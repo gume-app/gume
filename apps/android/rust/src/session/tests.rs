@@ -1113,6 +1113,155 @@ fn the_app_knows_the_defaults() {
     assert_eq!(style, wanted);
 }
 
+/// Top, bottom, left and right of an item, in fractions of the frame.
+fn edges(app: &App, kind: &str, at: f64, id: &Value) -> [f64; 4] {
+    let boxes = app.run(json!({"op": "boxes", "at": at}));
+    let found = boxes[kind].as_array().unwrap().iter().find(|area| area["id"] == *id).unwrap().clone();
+    let of = |name: &str| found[name].as_f64().unwrap();
+    let (x, y, width, height) = (of("x"), of("y"), of("width") / 2.0, of("height") / 2.0);
+    [y - height, y + height, x - width, x + width]
+}
+
+#[test]
+fn new_captions_in_a_tall_frame_stay_clear_of_the_apps() {
+    let app = App::default();
+    // Made before, at an edge: it stays there.
+    let state = app.run(json!({"op": "add_caption", "at": 0, "text": "Before"}));
+    let before = state["captions"][0]["id"].clone();
+    assert_eq!((&state["covered"], &state["captions"][0]["anchor"]), (&Value::Null, &Value::Null));
+    let state = app.run(json!({"op": "aspect", "value": "9:16"}));
+    assert_eq!(state["captions"][0]["anchor"], Value::Null);
+    let line = 1.0 - state["covered"]["bottom"].as_f64().unwrap();
+    assert!(edges(&app, "captions", 0.5, &before)[1] > line);
+
+    let state = app.step(json!({"op": "add_caption", "at": 5, "text": "Good day to you"}));
+    let id = state["captions"][1]["id"].clone();
+    let [_, bottom, _, _] = edges(&app, "captions", 5.5, &id);
+    assert!(bottom < line && bottom > line - 0.03, "{bottom}");
+    // More lines grow upwards.
+    let long = "Good day to you and to everybody else who is watching this";
+    app.step(json!({"op": "set_text", "kind": "caption", "id": id, "text": long}));
+    let grown = edges(&app, "captions", 5.5, &id);
+    assert!((grown[1] - bottom).abs() < 1e-3 && grown[1] - grown[0] > 0.1, "{grown:?}");
+    app.step(json!({"op": "apply_template", "template": "Karaoke"}));
+    assert!((edges(&app, "captions", 5.5, &id)[1] - bottom).abs() < 1e-3);
+    // At the same time, one above the other.
+    let state = app.step(json!({"op": "add_caption", "at": 5, "text": "Me too"}));
+    let other = state["captions"][2]["id"].clone();
+    assert!(edges(&app, "captions", 5.5, &other)[1] < edges(&app, "captions", 5.5, &id)[0]);
+    // The position goes on meaning something, and a finger may move it.
+    app.step(json!({"op": "set_style", "kind": "caption", "id": other, "style": {"position": "Top"}}));
+    let top = edges(&app, "captions", 5.5, &other)[0];
+    assert!(close(&json!(top), state["covered"]["top"].as_f64().unwrap()) && top > 0.11, "{top}");
+    let state = app.step(json!({"op": "move_text", "kind": "caption", "id": other, "x": 0.5, "y": 0.25}));
+    assert_eq!(state["captions"][2]["anchor"], json!([0.5, 0.25]));
+}
+
+#[test]
+fn captions_with_a_place_are_cut_by_their_words() {
+    let app = App::default();
+    app.run(json!({"op": "aspect", "value": "9:16"}));
+    let cue = (0.0, 4.0, "One two three four".to_string().into());
+    lock(&app.0.session).bring_captions(vec![cue], (0.0, 4.0), CaptionSource::All);
+    let state = app.run(json!({"op": "select_all"}));
+    assert!(state["captions"][0]["anchor"].is_array());
+    let state = app.step(json!({"op": "split", "at": 2.0}));
+    let texts = |state: &Value| [0, 1].map(|index| state["captions"][index]["text"].as_str().unwrap().to_string());
+    let [first, second] = texts(&state);
+    assert_eq!(format!("{first} {second}"), "One two three four");
+    assert_eq!((&state["captions"][0]["selected"], &state["captions"][1]["selected"]), (&json!(false), &json!(true)));
+    let state = app.step(json!({"op": "merge_next", "kind": "caption", "id": state["captions"][0]["id"]}));
+    assert_eq!(state["captions"][0]["text"], "One two three four");
+    let state = app.step(json!({"op": "split_all", "at": 2.0}));
+    assert_eq!(texts(&state), [first, second]);
+}
+
+#[test]
+fn long_words_stay_inside_a_narrow_frame() {
+    let app = App::default();
+    app.run(json!({"op": "aspect", "value": "9:16"}));
+    let inside = |kind: &str, at: f64, id: &Value| {
+        let [_, _, left, right] = edges(&app, kind, at, id);
+        left > 0.0 && right < 1.0
+    };
+    for (at, word) in ["Responsabilidade", "Inconstitucionalissimamente", "https://example.com/a/very/long/address/indeed"]
+        .into_iter()
+        .enumerate()
+    {
+        let at = at as f64 * 10.0;
+        let state = app.step(json!({"op": "add_text", "at": at, "text": word}));
+        let id = state["texts"].as_array().unwrap().last().unwrap()["id"].clone();
+        assert!(inside("texts", at + 0.5, &id), "{word}");
+        let state = app.step(json!({"op": "add_caption", "at": at, "text": word}));
+        let id = state["captions"].as_array().unwrap().last().unwrap()["id"].clone();
+        assert!(inside("captions", at + 0.5, &id), "{word}");
+    }
+    // A caption typed letter by letter stays on its line, and so when the word goes.
+    let state = app.run(json!({"op": "add_caption", "at": 40, "text": "R", "coalesce": "drag 2"}));
+    let id = state["captions"].as_array().unwrap().last().unwrap()["id"].clone();
+    app.run(json!({"op": "set_style", "kind": "caption", "id": id, "style": {"font_size": 40}, "coalesce": "drag 2"}));
+    let line = edges(&app, "captions", 40.5, &id)[1];
+    let word = "Inconstitucionalissimamente";
+    for end in (2..=word.len()).chain((1..word.len()).rev()) {
+        app.run(json!({"op": "set_text", "kind": "caption", "id": id, "text": word[..end], "coalesce": "drag 2"}));
+        let bottom = edges(&app, "captions", 40.5, &id)[1];
+        assert!((bottom - line).abs() < 2e-3 && inside("captions", 40.5, &id), "{end}: {bottom} {line}");
+    }
+    // Typed letter by letter, it grows back once the word is gone.
+    let size = |state: &Value| state["texts"].as_array().unwrap().last().unwrap()["size"].clone();
+    let state = app.run(json!({"op": "add_text", "at": 50, "text": "Ola", "coalesce": "drag 1"}));
+    let (id, usual) = (state["texts"][3]["id"].clone(), size(&state));
+    for text in ["Responsa", "Responsabilidade", "Responsabilidades"] {
+        app.run(json!({"op": "set_text", "id": id, "text": text, "coalesce": "drag 1"}));
+        assert!(inside("texts", 50.5, &id), "{text}");
+    }
+    assert_ne!(size(&app.state()), usual);
+    assert_eq!(size(&app.run(json!({"op": "set_text", "id": id, "text": "Res", "coalesce": "drag 1"}))), usual);
+    // Short words keep the size they were given, and a title at the bottom ends above what is covered.
+    let state = app.step(json!({"op": "add_text", "at": 70, "text": "News of the day", "look": "News"}));
+    let id = state["texts"].as_array().unwrap().last().unwrap()["id"].clone();
+    assert!(edges(&app, "texts", 70.5, &id)[1] < 0.78);
+}
+
+#[test]
+fn new_words_in_a_tall_frame_keep_off_the_buttons() {
+    let app = App::default();
+    let wide = "Good day to you and to everybody else who is watching";
+    // Made before the frame was tall: it stays as it is.
+    let state = app.run(json!({"op": "add_text", "at": 0, "text": wide}));
+    let before = state["texts"][0]["id"].clone();
+    let state = app.run(json!({"op": "aspect", "value": "9:16"}));
+    assert_eq!(state["texts"][0]["style"]["wrap_width"], Value::Null);
+    let side = state["covered"]["side"][0].as_f64().unwrap();
+    app.run(json!({"op": "set_text", "id": before, "text": format!("{wide} this")}));
+    assert_eq!(app.state()["texts"][0]["style"]["wrap_width"], Value::Null);
+    for (at, text) in [(10, wide), (20, "Responsabilidade"), (30, "Oi")] {
+        for (op, kind) in [("add_text", "texts"), ("add_caption", "captions")] {
+            let state = app.step(json!({"op": op, "at": at, "text": "O"}));
+            let id = state[kind].as_array().unwrap().last().unwrap()["id"].clone();
+            app.step(json!({"op": "set_text", "kind": &kind[..kind.len() - 1], "id": id, "text": text}));
+            let [_, _, _, right] = edges(&app, kind, at as f64 + 0.5, &id);
+            // Captions have a box, whose edge may go under them: the words don't.
+            let slack = if kind == "captions" { 0.03 } else { 0.0 };
+            assert!(right < side + slack, "{kind} {text}: {right}");
+        }
+    }
+    // Above the buttons there is all the width.
+    let state = app.step(json!({"op": "add_text", "at": 40, "text": "Good day to you", "position": [0.5, 0.2]}));
+    assert_eq!(state["texts"].as_array().unwrap().last().unwrap()["style"]["wrap_width"], Value::Null);
+}
+
+#[test]
+fn clips_of_another_shape_are_fitted_together() {
+    let (app, [first, _, last]) = App::with_clips();
+    app.run(json!({"op": "aspect", "value": "9:16"}));
+    let state = app.step(json!({"op": "fit", "ids": [first, last], "fill": false, "background": {"Blur": 0.5}}));
+    let of = |state: &Value, name: &str| [0, 1, 2].map(|index| state["main"][index][name].clone());
+    assert_eq!(of(&state, "background"), [json!({"Blur": 0.5}), json!("Black"), json!({"Blur": 0.5})]);
+    let state = app.step(json!({"op": "fit", "ids": [last], "fill": true}));
+    assert_eq!(of(&state, "fill"), [json!(false), json!(false), json!(true)]);
+}
+
 const STRINGS: [&str; 2] = [
     include_str!("../../../app/src/main/res/values/strings_engine.xml"),
     include_str!("../../../app/src/main/res/values-pt/strings_engine.xml"),
@@ -1146,6 +1295,7 @@ fn every_problem_is_translated() {
     let sources = [
         include_str!("../session.rs"),
         include_str!("clips.rs"),
+        include_str!("framing.rs"),
         include_str!("jobs.rs"),
         include_str!("library.rs"),
         include_str!("selection.rs"),

@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::command::{Answer, Command, Handled, Problem, pick, problem};
+use super::framing::split_caption;
 use super::{Session, command};
 
 /// Somewhere to put a clip.
@@ -72,6 +73,13 @@ fn transition_kind(command: &Command) -> Result<Option<TransitionKind>, Problem>
         "circle" => TransitionKind::Circle,
         name => pick("transition", name, &TransitionKind::ALL)?,
     }))
+}
+
+fn background(command: &Command) -> Result<Background, Problem> {
+    Ok(match command.read("background")? {
+        Background::Color(color) => Background::Color(color & 0xFFFFFF),
+        other => other,
+    })
 }
 
 impl Session {
@@ -184,7 +192,19 @@ impl Session {
             }
             "fit" => {
                 let fit = if command.switch("fill")? { FitMode::Fill } else { FitMode::Fit };
-                self.each(command, |session, id| session.video.set_fit(id, fit))?
+                let behind = command.has("background").then(|| background(command)).transpose()?;
+                let ids = match command.has("ids") {
+                    true if self.video.main_track().locked => return Err(locked()),
+                    true => command.read("ids")?,
+                    false => self.clips(command)?,
+                };
+                for id in ids {
+                    self.video.set_fit(id, fit);
+                    if let Some(behind) = behind {
+                        self.video.set_background(id, behind);
+                    }
+                }
+                Value::Null
             }
             "reverse" => {
                 let on = command.switch("on")?;
@@ -235,11 +255,7 @@ impl Session {
             }
             "set_background" => {
                 let id = self.main_clip(command)?;
-                let background = match command.read("background")? {
-                    Background::Color(color) => Background::Color(color & 0xFFFFFF),
-                    other => other,
-                };
-                self.video.set_background(id, background);
+                self.video.set_background(id, background(command)?);
                 Value::Null
             }
             "background_to_all" => {
@@ -339,7 +355,7 @@ impl Session {
     /// Splits what is selected at `time`; with nothing selected there, the
     /// main track.
     fn split(&mut self, time: f64) -> Answer {
-        let mut split = self.texts.split_selected(time) + self.captions.split_selected(time) > 0;
+        let mut split = (self.texts.split_selected(time) > 0) | self.split_captions(time);
         let selection = self.video.selection().to_vec();
         let under = |id: ClipId| self.video.clip_span(id).is_some_and(|(start, end)| start < time && time < end);
         let main = selection.iter().any(|id| self.video.clip_index(*id).is_some() && under(*id));
@@ -381,11 +397,13 @@ impl Session {
         for clip in clips {
             split |= self.video.split_lane_clip(clip, time).is_some();
         }
-        for track in [&mut self.texts, &mut self.captions] {
-            let ids: Vec<CaptionId> = track.active_at(time).map(|item| item.id).collect();
-            for id in ids {
-                split |= track.split(id, time).is_some();
-            }
+        let texts: Vec<CaptionId> = self.texts.active_at(time).map(|item| item.id).collect();
+        for id in texts {
+            split |= self.texts.split(id, time).is_some();
+        }
+        let captions: Vec<CaptionId> = self.captions.active_at(time).map(|item| item.id).collect();
+        for id in captions {
+            split |= split_caption(&mut self.captions, id, time).is_some();
         }
         if split { Ok(Value::Null) } else { Err(problem("nothing_to_split", "Nothing to split under the playhead")) }
     }

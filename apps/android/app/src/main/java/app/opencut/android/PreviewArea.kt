@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import app.opencut.android.preview.Area
 import app.opencut.android.preview.Grab
+import app.opencut.android.preview.Handle
 import app.opencut.android.preview.PreviewHands
 import app.opencut.android.ui.Palette
 import app.opencut.android.ui.rememberTick
@@ -43,23 +44,22 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Room around the frame, so that handles on its corners can be taken. */
-private val Margin = 12.dp
-
 /**
  * The frame at the playhead, as large as the space it is given allows, and
  * what is selected in it with handles. A tap selects, one finger moves, two
- * resize and turn. In full screen it is only a player: a tap plays or pauses.
+ * resize and turn. [alone], it is only the picture.
  */
 @Composable
-fun PreviewArea(editor: Editor, modifier: Modifier = Modifier) {
+fun PreviewArea(editor: Editor, modifier: Modifier = Modifier, alone: Boolean = false) {
     val ui = LocalEditorUi.current
     val density = LocalDensity.current
+    val typing = isTyping()
     val tick = rememberTick()
     val hands = remember(editor, ui) { PreviewHands(editor, ui, tick) }
     val measurer = rememberTextMeasurer()
     val noteStyle = MaterialTheme.typography.labelMedium.copy(color = Palette.Foreground)
     hands.dp = density.density
+    hands.typing = typing
 
     // After a drag the box stays where it was left until the engine tells the new places.
     LaunchedEffect(hands.holding) {
@@ -84,7 +84,7 @@ fun PreviewArea(editor: Editor, modifier: Modifier = Modifier) {
             },
     ) {
         val timeline = editor.timeline
-        val frame = fitted(size, timeline.width.toFloat() / timeline.height.coerceAtLeast(1), if (ui.fullScreen) 0f else Margin.toPx())
+        val frame = fitted(size, timeline.ratio, if (alone) 0f else PreviewMargin.toPx())
         hands.frame = frame
         drawRect(Color.Black, frame.topLeft, frame.size)
         editor.preview?.let {
@@ -95,7 +95,12 @@ fun PreviewArea(editor: Editor, modifier: Modifier = Modifier) {
                 filterQuality = FilterQuality.Medium,
             )
         }
-        if (editor.playing || ui.fullScreen || frame.isEmpty) return@Canvas
+        if (alone || frame.isEmpty) return@Canvas
+        timeline.covered?.takeIf { ui.showsCovered || hands.overCovered() }?.let {
+            translate(frame.left, frame.top) { covered(it, frame.size) }
+        }
+        // Handles would hide a short word being typed. What is dragged shows where it is all the same.
+        if (editor.playing || typing && !hands.holding) return@Canvas
         translate(frame.left, frame.top) { overlay(hands, frame.size, measurer, noteStyle) }
     }
 }
@@ -106,6 +111,26 @@ private fun fitted(space: Size, ratio: Float, margin: Float): Rect {
     val width = minOf(room.width, room.height * ratio)
     val size = Size(width, width / ratio)
     return Rect(Offset((space.width - size.width) / 2, (space.height - size.height) / 2), size)
+}
+
+/** The parts of the picture that TikTok, Reels and Shorts write over: a guide, never part of the video. */
+private fun DrawScope.covered(covered: Covered, frame: Size) {
+    val line = 1.dp.toPx()
+    for (area in covered.areas(frame)) {
+        drawRect(Color.Black.copy(alpha = 0.35f), area.topLeft, area.size)
+        drawRect(Palette.Primary.copy(alpha = 0.18f), area.topLeft, area.size)
+        drawRect(Color.White.copy(alpha = 0.55f), area.topLeft, area.size, style = Stroke(line))
+    }
+    val faint = Color.White.copy(alpha = 0.6f)
+    // What is there: the buttons, and the lines of the description.
+    val (_, bottom, side) = covered.areas(frame)
+    val radius = side.width * 0.28f
+    repeat(4) { drawCircle(faint, radius, Offset(side.center.x, side.top + side.height * (it + 0.5f) / 4)) }
+    val thick = frame.height * 0.012f
+    listOf(0.35f, 0.6f, 0.45f).forEachIndexed { index, width ->
+        val at = Offset(frame.width * 0.05f, bottom.top + bottom.height * (0.22f + 0.2f * index))
+        drawRoundRect(faint, at, Size(frame.width * width, thick), CornerRadius(thick / 2))
+    }
 }
 
 /** Guides, outlines and handles. */
@@ -121,10 +146,11 @@ private fun DrawScope.overlay(hands: PreviewHands, frame: Size, measurer: TextMe
     outline(area, Color.White)
     // While something moves the handles would only hide it.
     if (!hands.holding) {
-        val turn = hands.turnHandle(area)
-        dot(turn, 9.dp.toPx(), Palette.Primary)
-        if (hands.hasSides(subject)) area.sides().forEach { dot(it, 5.dp.toPx(), Color.White) }
-        area.corners().forEach { dot(it, 7.dp.toPx(), Color.White) }
+        for ((handle, at) in hands.handles(subject, area)) when (handle) {
+            Handle.Turn -> dot(at, 9.dp.toPx(), Palette.Primary)
+            is Handle.Side -> dot(at, 5.dp.toPx(), Color.White)
+            else -> dot(at, 7.dp.toPx(), Color.White)
+        }
     }
     if (hands.holding) grab?.let { note(it, frame, measurer, noteStyle) }
 }

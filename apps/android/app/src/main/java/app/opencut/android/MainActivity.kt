@@ -1,5 +1,6 @@
 package app.opencut.android
 
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -21,6 +22,8 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The system remembers the full screen's, also of an app it had to end meanwhile.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         // Always dark, so the system bars get light icons.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         Engine.init(filesDir.absolutePath, BuildConfig.VERSION_NAME)

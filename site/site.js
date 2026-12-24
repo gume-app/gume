@@ -31,7 +31,7 @@ const EN = {
   linHow: "Unpack the file and run the installer inside the OpenCut folder. It adds the app to your menu, for your user only. The first export downloads the OpenH264 codec provided by Cisco.",
   andHow: "This is a preview: exporting is still being tested on some phones. To install a newer version you will have to uninstall the old one, which deletes the app's projects.",
   english: "The app's interface is in English.",
-  fork: 'An independent desktop version, made by the community from <a href="https://github.com/OpenCut-app/OpenCut">OpenCut</a>. This is not the project\'s official site.',
+  fork: 'An independent project that started from the code of <a href="https://github.com/OpenCut-app/OpenCut">OpenCut-app/OpenCut</a>. Not affiliated with it.',
   license: "MIT license", issues: "Report a problem", privacy: "Privacy",
 };
 

@@ -1,6 +1,7 @@
 package app.opencut.android.timeline
 
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.opencut.android.Catalog
 import app.opencut.android.Clip
@@ -18,7 +19,7 @@ import kotlin.math.abs
 /** Lengths in pixels. [compact] is for the little room above an open panel. */
 internal class Metrics(density: Density, val compact: Boolean) {
     val dp = density.density
-    val ruler = (if (compact) 24 else 40) * dp
+    val ruler = (if (compact) CompactRuler else Ruler).value * dp
     val main = 64 * dp
     val lane = 44 * dp
     /** One line of texts or captions. */
@@ -33,6 +34,16 @@ internal class Metrics(density: Density, val compact: Boolean) {
     val add = 48 * dp
     /** From the last main clip, clear of its trim handle. */
     val addGap = 20 * dp
+
+    companion object {
+        val Ruler = 40.dp
+        val CompactRuler = 24.dp
+        /** The main track and the gaps around it. */
+        val LeastRows = 72.dp
+
+        /** What the rows of a timeline take. */
+        fun rowsHeight(timeline: Timeline, catalog: Catalog): Dp = Rows(timeline, Metrics(Density(1f), false), catalog).height.dp
+    }
 }
 
 /** The kinds of rows, from the top down. */

@@ -2,9 +2,6 @@
 
 Built with [GPUI](https://www.gpui.rs).
 
-> [!WARNING]
-> Very early.
-
 ## Projects and updates
 
 - **New / Open / Recent / Save** in the top bar (Cmd/Ctrl+N, O, S, Shift+S). Projects are `.opencut` files (readable JSON). Media are stored by absolute and project-relative path, so a folder moved with its media still opens; files that can't be found show *Missing — Locate…* in Media.

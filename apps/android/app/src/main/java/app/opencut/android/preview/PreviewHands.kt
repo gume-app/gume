@@ -34,6 +34,9 @@ import kotlin.math.sign
 private const val REACH = 24
 /** From the edge of a box to its turning handle, in dp. */
 private const val TURN_GAP = 28
+/** Something less wide or high than this has its handles outside it, by up to [OUTSIDE], in dp. */
+private const val SMALL = 64
+private const val OUTSIDE = 10
 /** How near things settle on a line, in dp. */
 private const val SETTLE = 6
 /** Two fingers turn a little without meaning to: from here on it counts, in degrees. */
@@ -70,6 +73,8 @@ internal class PreviewHands(private val editor: Editor, private val ui: EditorUi
     var frame = Rect.Zero
     var view = Size.Zero
     var dp = 1f
+    /** With the keyboard up the handles aren't drawn, and nothing takes them. */
+    var typing = false
 
     /** Stays for a moment after a drag, until the engine tells the new places. */
     var grab by mutableStateOf<Grab?>(null)
@@ -100,6 +105,15 @@ internal class PreviewHands(private val editor: Editor, private val ui: EditorUi
         is Subject.OfItem -> item(subject)?.selected == true
     }
 
+    /** Whether a text or caption is on its way over what the apps cover. */
+    fun overCovered(): Boolean {
+        val covered = editor.timeline.covered ?: return false
+        val grab = grab?.takeIf { holding && it.subject is Subject.OfItem } ?: return false
+        val half = grab.area.reach()
+        val box = Rect(grab.area.center - half, grab.area.center + half)
+        return covered.areas(frame.size).any(box::overlaps)
+    }
+
     private fun locked(subject: Subject): Boolean =
         subject is Subject.OfClip && editor.timeline.clip(subject.id)?.let(editor.timeline::isLocked) != false
 
@@ -107,7 +121,7 @@ internal class PreviewHands(private val editor: Editor, private val ui: EditorUi
 
     /** The one thing selected, if it is in the picture and can be changed. */
     fun held(): Pair<Subject, Area>? {
-        if (editor.playing || ui.fullScreen || editor.timeline.selectionSize != 1) return null
+        if (editor.playing || editor.timeline.selectionSize != 1) return null
         return things().firstOrNull { isSelected(it.first) }?.takeIf { !locked(it.first) }
     }
 
@@ -121,13 +135,24 @@ internal class PreviewHands(private val editor: Editor, private val ui: EditorUi
         return places.firstOrNull { seen.contains(it + frame.topLeft) } ?: places.last()
     }
 
+    /**
+     * Where each handle is, those drawn on top last. Those of something small
+     * are a little outside it: on its corners they would hide a short word.
+     */
+    fun handles(subject: Subject, area: Area): List<Pair<Handle, Offset>> {
+        val out = ((SMALL * dp - minOf(area.size.width, area.size.height)) / 2).coerceIn(0f, OUTSIDE * dp)
+        val around = area.copy(size = Size(area.size.width + 2 * out, area.size.height + 2 * out))
+        return buildList {
+            add(Handle.Turn to turnHandle(area))
+            if (hasSides(subject)) around.sides().forEachIndexed { index, at -> add(Handle.Side(index) to at) }
+            around.corners().forEachIndexed { index, at -> add(Handle.Corner(index) to at) }
+        }
+    }
+
     /** The handle a finger at [spot] takes. Inside something small the middle stays free, to move it. */
     private fun handleAt(subject: Subject, area: Area, spot: Offset): Handle? {
-        val handles = buildList {
-            add(Handle.Turn to turnHandle(area))
-            area.corners().forEachIndexed { index, at -> add(Handle.Corner(index) to at) }
-            if (hasSides(subject)) area.sides().forEachIndexed { index, at -> add(Handle.Side(index) to at) }
-        }
+        if (typing) return null
+        val handles = handles(subject, area)
         val reach = if (area.contains(spot)) minOf(REACH * dp, minOf(area.size.width, area.size.height) / 4) else REACH * dp
         return handles.minByOrNull { (it.second - spot).getDistance() }?.takeIf { (it.second - spot).getDistance() <= reach }?.first
     }
@@ -141,7 +166,6 @@ internal class PreviewHands(private val editor: Editor, private val ui: EditorUi
     private var tapped: Pair<Subject?, Long> = null to 0L
 
     private fun tap(spot: Offset, time: Long) {
-        if (ui.fullScreen) return editor.togglePlay()
         if (editor.playing) return editor.pause()
         val subject = thingAt(spot)?.first
         val again = subject != null && tapped.first == subject && time - tapped.second < DOUBLE_TAP
@@ -182,7 +206,7 @@ internal class PreviewHands(private val editor: Editor, private val ui: EditorUi
             }
             val far = (change.position - down.position).getDistance() > viewConfiguration.touchSlop
             if (pressed == 1 && (idle || !far)) continue
-            if (editor.playing || ui.fullScreen || frame.isEmpty) return@awaitEachGesture
+            if (editor.playing || frame.isEmpty) return@awaitEachGesture
             val centroid = event.calculateCentroid(useCurrent = false).takeIf { it != Offset.Unspecified } ?: down.position
             val motion = begin(began, if (pressed > 1) centroid - frame.topLeft else null)
             if (motion == null) {
@@ -254,7 +278,7 @@ internal class PreviewHands(private val editor: Editor, private val ui: EditorUi
         private val look: Look = (subject as? Subject.OfClip)?.let { editor.timeline.clip(it.id)?.lookAt(editor.playhead) } ?: Look()
         private val item: Item? = (subject as? Subject.OfItem)?.let(::item)
         private val shape: Shape? = item?.shape
-        /** Captions keep to their three places. */
+        /** Captions without a place of their own keep to their three. */
         private val stuck = item != null && item.anchor == null
         private val scale = item?.style?.scale ?: look.zoom
         private val rotation = item?.style?.rotation ?: look.rotation
@@ -369,7 +393,7 @@ internal class PreviewHands(private val editor: Editor, private val ui: EditorUi
                     }
                     // Its center as seen: text at rest is kept inside the
                     // frame, and must not jump when it is resized.
-                    is Subject.OfItem -> editor.placeText(one.id, at.x.toDouble(), at.y.toDouble(), live = true)
+                    is Subject.OfItem -> editor.placeItem(one.kind, one.id, at.x.toDouble(), at.y.toDouble(), live = true)
                 }
             }
             if (subject is Subject.OfItem && (scale != null || rotation != null)) {

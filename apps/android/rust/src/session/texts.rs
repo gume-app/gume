@@ -9,6 +9,7 @@ use editor::text_style::{CaptionTemplate, TextPreset};
 use serde_json::{Value, json};
 
 use super::clips::edge;
+use super::framing::split_caption;
 use super::command::{Answer, Command, Handled, Problem, problem, unknown};
 use super::Session;
 
@@ -107,7 +108,7 @@ fn named_change(command: &Command) -> Result<StyleChange, Problem> {
 }
 
 /// Changes one item, whatever is selected.
-fn style_one(track: &mut CaptionTrack, id: CaptionId, changes: &[StyleChange]) {
+pub(super) fn style_one(track: &mut CaptionTrack, id: CaptionId, changes: &[StyleChange]) {
     let selected: Vec<CaptionId> = track.selected_captions().map(|item| item.id).collect();
     track.clear_selection();
     track.select(id, SelectMode::Replace);
@@ -172,7 +173,7 @@ impl Session {
         }
     }
 
-    fn items(&self, kind: Kind) -> &CaptionTrack {
+    pub(super) fn items(&self, kind: Kind) -> &CaptionTrack {
         match kind {
             Kind::Caption => &self.captions,
             Kind::Text => &self.texts,
@@ -214,12 +215,13 @@ impl Session {
                 self.texts.clear_selection();
                 let id = self.captions.add_caption(at);
                 self.captions.set_text(id, text);
+                self.settle_captions(&[id]);
                 json!({ "id": id })
             }
             "set_text" => {
                 let (kind, id) = self.item(command)?;
                 let text = command.text("text")?.to_string();
-                self.items_mut(kind).set_text(id, text);
+                self.write(kind, id, text);
                 Value::Null
             }
             "set_style" => {
@@ -230,13 +232,22 @@ impl Session {
             "style" => self.apply_changes(command, &[named_change(command)?])?,
             "apply_text_look" => {
                 let look = command.choice("look", &TextPreset::ALL)?;
-                self.apply_changes(command, &[StyleChange::Preset(look)])?
+                let changes = [StyleChange::Preset(look)];
+                let captions: Vec<CaptionId> = self.captions.selected_captions().map(|item| item.id).collect();
+                let texts: Vec<CaptionId> = self.texts.selected_captions().map(|item| item.id).collect();
+                let mut answer = Ok(Value::Null);
+                self.keeping_edges(Kind::Caption, &captions, |session| {
+                    answer = session.apply_changes(command, &changes);
+                    session.fit_words(Kind::Caption, &captions);
+                    session.fit_words(Kind::Text, &texts);
+                });
+                answer?
             }
             "set_shape" => self.set_shape(command)?,
             "apply_template" => self.apply_template(command.choice("template", &CaptionTemplate::ALL)?)?,
             "move_text" => {
-                let (_, id) = self.item_of(Kind::Text, command)?;
-                self.texts.set_anchor(id, (command.number("x")? as f32, command.number("y")? as f32));
+                let (kind, id) = self.item(command)?;
+                self.items_mut(kind).set_anchor(id, (command.number("x")? as f32, command.number("y")? as f32));
                 Value::Null
             }
             "trim_item" => {
@@ -252,7 +263,10 @@ impl Session {
             }
             "split_item" => {
                 let ((kind, id), at) = (self.item(command)?, command.time("at")?);
-                let half = self.items_mut(kind).split(id, at);
+                let half = match kind {
+                    Kind::Caption => split_caption(&mut self.captions, id, at),
+                    Kind::Text => self.texts.split(id, at),
+                };
                 json!({ "id": half.ok_or_else(|| problem("nothing_to_split", "Put the playhead inside it"))? })
             }
             "merge_selected" => {
@@ -331,14 +345,31 @@ impl Session {
             changes.extend(style_changes(command.value("style")?, &style));
         }
         style_one(&mut self.texts, id, &changes);
+        self.keep_off_buttons(Kind::Text, &[id]);
+        self.fit_words(Kind::Text, &[id]);
+        if !command.has("position") {
+            self.lift_text(id);
+        }
         Ok(json!({ "id": id }))
     }
 
     /// To the item the command names, or to all selected.
     fn apply_changes(&mut self, command: &Command, changes: &[StyleChange]) -> Answer {
+        let moved = changes.iter().any(|change| matches!(change, StyleChange::Position(_)));
+        // Those with a place of their own go where the position says.
+        let placed = |session: &mut Self, ids: Vec<CaptionId>| {
+            if moved {
+                let free = |id: &CaptionId| session.captions.get(*id).is_some_and(|item| item.anchor.is_some());
+                let ids: Vec<CaptionId> = ids.into_iter().filter(free).collect();
+                session.stand(&ids);
+            }
+        };
         if command.has("id") {
             let (kind, id) = self.item(command)?;
             style_one(self.items_mut(kind), id, changes);
+            if kind == Kind::Caption {
+                placed(self, vec![id]);
+            }
             return Ok(Value::Null);
         }
         if self.captions.selection_len() + self.texts.selection_len() == 0 {
@@ -348,6 +379,8 @@ impl Session {
             self.captions.apply_style(*change);
             self.texts.apply_style(*change);
         }
+        let ids = self.captions.selected_captions().map(|item| item.id).collect();
+        placed(self, ids);
         Ok(Value::Null)
     }
 
@@ -390,7 +423,11 @@ impl Session {
         if all {
             self.captions.select_all();
         }
-        self.captions.apply_style(StyleChange::Template(template));
+        let ids: Vec<CaptionId> = self.captions.selected_captions().map(|item| item.id).collect();
+        self.keeping_edges(Kind::Caption, &ids, |session| {
+            session.captions.apply_style(StyleChange::Template(template));
+            session.fit_words(Kind::Caption, &ids);
+        });
         if all {
             self.captions.clear_selection();
         }

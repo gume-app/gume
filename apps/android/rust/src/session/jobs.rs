@@ -408,11 +408,14 @@ impl Session {
 
     pub(super) fn bring_captions(&mut self, cues: Vec<Cue>, span: (f64, f64), source: CaptionSource) {
         let arrived = self.arrive(|session| {
+            let before = session.caption_ids();
             if source == CaptionSource::All {
                 session.captions.replace_all(cues.clone());
             } else {
                 session.captions.replace_range(span.0, span.1, cues.clone());
             }
+            let new: Vec<_> = session.caption_ids().into_iter().filter(|id| !before.contains(id)).collect();
+            session.settle_captions(&new);
             Ok(Value::Null)
         });
         self.note_failure(arrived);

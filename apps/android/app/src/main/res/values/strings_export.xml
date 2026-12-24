@@ -35,4 +35,10 @@
     <string name="export_retry">Try again</string>
     <string name="export_again">Back to the options</string>
     <string name="export_format">Format</string>
+    <string name="export_misfits">Clips of another shape</string>
+    <string name="export_fit_blurred">Blurred background</string>
+    <string name="export_fit_title">This clip has another shape</string>
+    <string name="export_fit_one">This clip</string>
+    <string name="export_fit_these">These (%1$d)</string>
+    <string name="export_fit_all">All (%1$d)</string>
 </resources>

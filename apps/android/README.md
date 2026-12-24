@@ -17,6 +17,8 @@ Kotlin + Jetpack Compose.
   freeze frame, replace, detach audio, lift to an overlay.
 - **Picture**: filters, colour, effects, position, crop, masks, chroma key, blending, backgrounds,
   animations, keyframes, transitions. Things are moved, resized and turned on the preview.
+- **Tall and wide videos**: the preview takes the room each shape needs; full screen turns the phone for wide ones; clips of
+  another shape are fitted, filled or given a blurred background in one tap; a guide shows what TikTok, Reels and Shorts cover.
 - **Sound**: volume, fades, noise reduction, even loudness, equalizer, voice effects, pan, beats, lowering
   music under voices, voice-over.
 - **Text**: texts, shapes and captions with styles, templates and animations; **auto captions** on the
@@ -25,7 +27,7 @@ Kotlin + Jetpack Compose.
   only (M4A, WAV), GIF, or one frame as PNG.
 
 Not there yet: exporting goes on only while the system keeps the app alive (there is no notification or
-service for it), and landscape and tablet layouts.
+service for it), and editing in landscape and tablet layouts.
 
 ## Building
 

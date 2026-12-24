@@ -1,7 +1,11 @@
-name: Bun CI
+name: CI
+
+# Checks every pull request and every push to main: the web projects with
+# moon, and the Rust engine and apps with cargo. Installers and the Android
+# app are built by desktop-release.yml.
 
 concurrency:
-  group: bun-ci-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 on:
@@ -14,12 +18,18 @@ on:
     paths-ignore:
       - "*.md"
 
+permissions:
+  contents: read
+
 jobs:
-  ci:
+  web:
+    name: Web (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
 
     steps:
       - name: Checkout repository
@@ -34,4 +44,91 @@ jobs:
           auto-setup: true
 
       - name: Run CI
-        run: moon ci
+        # One at a time: the projects install side by side otherwise, and trip
+        # over each other in bun's cache on Windows.
+        run: moon ci --concurrency 1
+
+  rust:
+    name: Rust (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+          - os: windows-latest
+            platform: windows-x86_64
+          # The Apple silicon machines stopped answering: jobs sat queued for
+          # 15 minutes and were cancelled. This Intel one does.
+          - os: macos-26-intel
+            platform: macos-x86_64
+    env:
+      CARGO_TERM_COLOR: always
+      # The build is cached and moves between machines: whisper.cpp must not
+      # be tuned to the processor of the one that built it.
+      GGML_NATIVE: "OFF"
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the pinned versions
+        id: pins
+        run: |
+          echo "rust=$(sed -n 's/^rust *= *"\(.*\)"/\1/p' .prototools)" >> "$GITHUB_OUTPUT"
+          echo "bun=$(sed -n 's/^bun *= *"\(.*\)"/\1/p' .prototools)" >> "$GITHUB_OUTPUT"
+          echo "ffmpeg=$(jq -r .version crates/media/setup/ffmpeg.json)" >> "$GITHUB_OUTPUT"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.rust }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install the build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake libasound2-dev libfontconfig-dev libwayland-dev \
+            libx11-xcb-dev libxkbcommon-x11-dev libxcb1-dev fonts-dejavu-core
+
+      - name: Cache FFmpeg
+        uses: actions/cache@v4
+        with:
+          path: .cache/media
+          key: ffmpeg-${{ matrix.platform }}-${{ hashFiles('crates/media/setup/**') }}
+
+      - name: Get FFmpeg (pinned prebuilt)
+        run: |
+          bun run crates/media/setup/setup.ts --target ${{ matrix.platform }}
+          ffmpeg="$PWD/.cache/media/ffmpeg-${{ steps.pins.outputs.ffmpeg }}-${{ matrix.platform }}"
+          case "$RUNNER_OS" in
+            Linux) echo "LD_LIBRARY_PATH=$ffmpeg/lib" >> "$GITHUB_ENV" ;;
+            macOS)
+              echo "DYLD_LIBRARY_PATH=$ffmpeg/lib" >> "$GITHUB_ENV"
+              echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV" ;;
+            Windows)
+              ffmpeg="$(cygpath -m "$ffmpeg")"
+              cygpath -w "$ffmpeg/bin" >> "$GITHUB_PATH"
+              echo "LIBCLANG_PATH=C:/Program Files/LLVM/bin" >> "$GITHUB_ENV" ;;
+          esac
+          echo "FFMPEG_DIR=$ffmpeg" >> "$GITHUB_ENV"
+
+      - name: Test decoding
+        run: cargo test --locked -p opencut-media
+
+      - name: Test the engine, the desktop app and the Android bridge
+        if: runner.os == 'Linux'
+        run: cargo test --locked -p opencut-editor -p opencut-desktop -p opencut-android
+
+      - name: Check the desktop app
+        if: runner.os != 'Linux'
+        run: cargo check --locked -p opencut-desktop

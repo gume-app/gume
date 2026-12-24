@@ -6,3 +6,7 @@ projects:
     - 'crates/*'
   sources:
     root: '.'
+
+# Without this moon compares pushes with 'master', which doesn't exist here.
+vcs:
+  defaultBranch: 'main'

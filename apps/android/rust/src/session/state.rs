@@ -167,7 +167,7 @@ impl Session {
             "revision": self.revision, "edits": self.edits,
             "duration": self.duration(),
             "size": video.output_size(), "frame_rate": video.frame_rate(),
-            "aspect": video.aspect().label(),
+            "aspect": video.aspect().label(), "covered": self.covered(),
             "master_volume": video.master_volume(),
             "can_undo": self.history.can_undo(), "can_redo": self.history.can_redo(),
             "can_paste": self.clipboard.is_some(),

@@ -79,6 +79,7 @@ fun selectAll(); fun selectNone()
 // Files
 fun import(uri: Uri, target: String)                       // "main" (end), "insert" (at the playhead), "overlay", "audio", "library"
 fun import(uris: List<Uri>, target: String)                // one undo step; photos included
+val added: List<Long>                                      // the clips the last import or addMedia brought
 fun cancelImport()                                         // nothing of what was being copied stays
 fun addMedia(media: Long, place: Place); fun addMedia(media: Long, target: String)   // targets as above; "audio": only the sound
 fun replaceMedia(clip: Long, media: Long); fun replaceMedia(clip: Long, uri: Uri)
@@ -98,6 +99,7 @@ fun dropSelectionAt(id: Long, index: Int)   // At: main-track clips
 fun setSpeed(id: Long, speed: Double, together: Boolean = false, live: Boolean = false)
 fun setFades(id: Long, fadeIn: Double, fadeOut: Double, live: Boolean = false)
 fun setFit(id: Long, fill: Boolean, together: Boolean = false)
+fun setFit(ids: Collection<Long>, fill: Boolean, behind: Background? = null)   // main-track clips, one step
 fun setReversed(id: Long, on: Boolean, together: Boolean = false)
 fun freeze(duration: Double = 2.0)                         // at the playhead, main track
 fun detachAudio(id: Long)
@@ -143,7 +145,7 @@ fun setText(kind: ItemKind, id: Long, text: String, live: Boolean = false)
 fun setStyle(style: JSONObject, live: Boolean = false)     // any field of CaptionStyle, "animation" to patch("enter" to "Fade")
 fun setShape(shape: JSONObject, live: Boolean = false)     // any field of Shape
 fun applyTextLook(look: String); fun applyTemplate(template: String)    // template: selected captions, or all when none is
-fun placeText(id: Long, x: Double, y: Double, live: Boolean = false)
+fun placeItem(kind: ItemKind, id: Long, x: Double, y: Double, live: Boolean = false)   // captions: only those with an anchor
 fun trimItem(kind: ItemKind, id: Long, edge: Edge, delta: Double, live: Boolean = false)     // live: total
 fun setItemSpan(kind: ItemKind, id: Long, start: Double, end: Double)
 fun splitItem(kind: ItemKind, id: Long)                    // at the playhead
@@ -179,6 +181,7 @@ keyframes; `clip.hasKeyframe(property, playhead)` fills the diamond. For several
 ```jsonc
 {
   "revision": 12, "edits": 7, "duration": 8.0, "size": [1920, 1080], "frame_rate": 30, "aspect": "Original",
+  "covered": null,                               // tall frames (2:3 or taller): {"top": 0.11, "bottom": 0.22, "side": [left, top, bottom]}, what the apps lay over it
   "master_volume": 1, "can_undo": true, "can_redo": false, "can_paste": false, "dirty": true, "file": null,
   "selected": 5, "selection": [3, 5],            // clips; the last one is the one controls act on
   "main_track": {"id": 0, "name": "", "hidden": false, "muted": false, "locked": false, "volume": 1},
@@ -201,7 +204,7 @@ keyframes; `clip.hasKeyframe(property, playhead)` fills the diamond. For several
              "clips": [{ /* as above, plus */ "scale": 1, "position": [0.5, 0.5]}]}],   // bottom first; kind "overlay" or "audio"
   "captions": [{"id": 0, "start": 0, "end": 2, "text": "Hi", "title": "Hi", "selected": false,
                 "style": {}, "anchor": null, "shape": null, "color": 16777215, "bold": false, "size": 32}],
-  "texts": [],                                   // same; "anchor" is the center, "shape" for shapes
+  "texts": [],                                   // same; "anchor" is the center, "shape" for shapes. Captions have an anchor when made in a tall frame
   "media": [{"id": 1, "name": "a.mp4", "path": "/…", "duration": 4, "width": 1920, "height": 1080,
              "has_video": true, "has_audio": true, "still": false, "missing": false, "used": true}],
   "result": {}                                   // of this command, when it has one: see below
@@ -236,7 +239,7 @@ Any edit takes `["coalesce"]` and `["rebase"]`.
 | `volume` * | `id`, `value` | one level for the whole clip; drops its volume keyframes |
 | `set_volume_at` * | `id`, `volume`, `at` | |
 | `fades` | `id`, `in`, `out` | |
-| `fit` * | `id`, `fill` | |
+| `fit` * | `id` or `ids`, `fill`, `[background]` | `ids`: main-track clips |
 | `reverse` * | `id`, `on` | |
 | `freeze` | `at`, `[duration]` | `result: {clip}` |
 | `detach_audio` | `id` | `result: {clip}`, the new sound clip |
@@ -268,7 +271,7 @@ Any edit takes `["coalesce"]` and `["rebase"]`.
 | `set_shape` | `shape`, `[id]` | |
 | `apply_text_look` | `look` | keeps size, place and animation |
 | `apply_template` | `template` | |
-| `move_text` | `id`, `x`, `y` | |
+| `move_text` | `[kind]`, `id`, `x`, `y` | |
 | `trim_item` | `kind`, `id`, `edge`, `delta` | |
 | `set_item_span` | `kind`, `id`, `start`, `end` | |
 | `split_item` | `kind`, `id`, `at` | `result: {id}` |
@@ -289,6 +292,17 @@ These answer with something else than the state, and change nothing:
 | `estimate` | export options | `{"bytes", "width", "height", "frame_rate", "needs_fine_model"}`; the last one: this export fails until the fine model is downloaded |
 | `export_srt` | `path` | `{}` |
 | `jobs` | | see below; also brings finished results in |
+
+### Texts and captions in the frame
+
+`session/framing.rs`. Existing items never move by themselves, and the engine's own defaults are untouched.
+
+- New texts and captions, and new words or looks for them, get smaller letters when their longest word would leave the frame. While
+  the same item is being written they grow back once the word is gone. What was enlarged or turned by hand is left alone.
+- In a tall frame new captions get an anchor, clear of `covered`; those shown at the same time go one above the other, and more lines
+  grow away from the edge. `position` in their style puts them at that edge again. New texts end above the covered bottom.
+- New texts and captions in the middle of a tall frame get a `wrap_width` that keeps their words off the column of buttons, and long
+  words get smaller for the same. Those put higher up have all the width.
 
 ### Jobs
 

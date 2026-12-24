@@ -16,6 +16,8 @@ tasks:
       - 'Cargo.toml'
       - '/Cargo.toml'
       - '/Cargo.lock'
+    options:
+      runInCI: false  # needs FFmpeg: the "rust" job of bun-ci.yml sets it up
 
   build:
     command: 'cargo build --release'
@@ -26,3 +28,5 @@ tasks:
       - '/Cargo.lock'
     outputs:
       - '/target/release/opencut-desktop'
+    options:
+      runInCI: false  # as above

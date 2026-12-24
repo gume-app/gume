@@ -63,9 +63,6 @@ import kotlin.math.roundToInt
 
 // What the text, shape and caption panels share.
 
-/** Captions sit at an edge of the frame; texts and shapes have a place of their own. */
-internal val Item.kind get() = if (anchor == null) ItemKind.Caption else ItemKind.Text
-
 /** The texts, shapes and captions being styled, all at once. */
 internal class Styling(val editor: Editor, val items: List<Item>) {
     val captions = items.all { it.kind == ItemKind.Caption }
