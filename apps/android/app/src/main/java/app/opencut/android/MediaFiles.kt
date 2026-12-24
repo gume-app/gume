@@ -15,6 +15,9 @@ import java.io.File
 
 /** Files in and out of the app: the engine reads and writes plain paths. Call these off the main thread. */
 internal object MediaFiles {
+    /** The folder with the app's name that exports go to, in the gallery's one for their kind. */
+    fun album(context: Context, folder: String): String = "$folder/${context.getString(R.string.app_name)}"
+
     /** Photos the engine reads by itself, by extension. */
     private val photos = setOf("png", "jpg", "jpeg", "webp", "bmp")
     /** Longest side of a photo: more is never seen, and takes hundreds of megabytes. */
@@ -117,7 +120,7 @@ internal object MediaFiles {
         return made
     }
 
-    /** Puts an exported file in the gallery (or the music library), under OpenCut. */
+    /** Puts an exported file in the gallery (or the music library), under the app's name. */
     fun publish(context: Context, file: File): Uri? {
         val extension = file.extension.lowercase()
         val (collection, folder, type) = when (extension) {
@@ -130,9 +133,9 @@ internal object MediaFiles {
         var entry: Uri? = null
         val done = runCatching {
             val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, "OpenCut ${System.currentTimeMillis()}.$extension")
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "${context.getString(R.string.app_name)} ${System.currentTimeMillis()}.$extension")
                 put(MediaStore.MediaColumns.MIME_TYPE, type)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/OpenCut")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, album(context, folder))
                 // Other apps don't see it until it is whole.
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }

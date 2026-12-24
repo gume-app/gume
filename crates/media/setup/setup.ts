@@ -165,6 +165,9 @@ function configureFlags(target: Platform, host: Platform): string[] {
         `--strip=${join(bin, "llvm-strip")}`,
         `--sysroot=${join(bin, "..", "sysroot")}`,
         "--enable-pic",
+        // Phones with 16 KB memory pages, which Google Play requires; the
+        // NDK's linker aligns to 4 KB by itself before version 28.
+        "--extra-ldflags=-Wl,-z,max-page-size=16384",
         // The phone's hardware codecs (h264_mediacodec), for exporting.
         "--enable-jni",
         "--enable-mediacodec",

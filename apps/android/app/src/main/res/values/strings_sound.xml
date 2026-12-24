@@ -59,8 +59,8 @@
     <string name="sound_record_muted">Silence the video meanwhile</string>
     <string name="sound_record_muted_hint">Only the picture plays while you speak.</string>
     <string name="sound_headphones_hint">Use headphones, or the microphone hears the video too.</string>
-    <string name="sound_mic_needed">OpenCut needs the microphone to record your voice. Tap Record to allow it.</string>
-    <string name="sound_mic_blocked">The microphone is not allowed for OpenCut. Allow it in the app’s permissions.</string>
+    <string name="sound_mic_needed">The app needs the microphone to record your voice. Tap Record to allow it.</string>
+    <string name="sound_mic_blocked">The microphone is not allowed. Allow it in the app’s permissions.</string>
     <string name="sound_open_settings">Open the settings</string>
     <string name="sound_music">Music</string>
     <string name="sound_pick">Music or sound from this phone</string>

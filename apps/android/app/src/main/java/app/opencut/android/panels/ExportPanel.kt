@@ -3,6 +3,7 @@ package app.opencut.android.panels
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import app.opencut.android.Estimate
 import app.opencut.android.ExportOptions
 import app.opencut.android.Exported
 import app.opencut.android.LocalEditorUi
+import app.opencut.android.MediaFiles
 import app.opencut.android.Panel
 import app.opencut.android.R
 import app.opencut.android.Timeline
@@ -271,18 +273,21 @@ private fun summary(context: Context, options: ExportOptions, estimate: Estimate
 // --- Afterwards -----------------------------------------------------------
 
 /** Where `MediaFiles.publish` puts each kind. */
-private fun folder(format: String) = when (format) {
-    "M4a", "Wav" -> "Music/OpenCut"
-    "Gif", "Png" -> "Pictures/OpenCut"
-    else -> "Movies/OpenCut"
-}
+private fun folder(context: Context, format: String) = MediaFiles.album(
+    context,
+    when (format) {
+        "M4a", "Wav" -> Environment.DIRECTORY_MUSIC
+        "Gif", "Png" -> Environment.DIRECTORY_PICTURES
+        else -> Environment.DIRECTORY_MOVIES
+    },
+)
 
 @Composable
 private fun Result(editor: Editor, end: Exported, onRetry: () -> Unit, onAgain: () -> Unit) {
     val context = LocalContext.current
     val open = rememberOpener(editor)
     val text = when (end) {
-        is Exported.Saved -> stringResource(R.string.export_saved, folder(end.format))
+        is Exported.Saved -> stringResource(R.string.export_saved, folder(context, end.format))
         Exported.NotSaved -> stringResource(R.string.export_not_saved)
         is Exported.Failed -> stringResource(R.string.export_failed, end.why)
     }

@@ -1,7 +1,14 @@
 .gradle/
 build/
 app/build/
+.kotlin/
 app/src/main/jniLibs/
 local.properties
 *.iml
+# The release key never goes into the repository.
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pepk
 .idea/

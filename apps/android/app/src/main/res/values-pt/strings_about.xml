@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_title">Sobre</string>
+    <string name="about_version">Versão %1$s</string>
+    <string name="about_privacy">Privacidade</string>
+    <string name="about_privacy_text">O app não coleta dados sobre você. Seus vídeos e projetos não são enviados a nós. A internet só é usada para baixar os modelos de legendas e de Remover fundo, quando você pede.</string>
+    <string name="about_policy">Política de privacidade</string>
+    <string name="about_ffmpeg_text">Este app usa bibliotecas do projeto FFmpeg sob a LGPLv2.1. Elas são arquivos separados, compilados do código sem alterações, e você pode trocá-las.</string>
+    <string name="about_ffmpeg_code">Código-fonte do FFmpeg</string>
+    <string name="about_code">Código-fonte do app</string>
+    <string name="about_licences">Licenças</string>
+    <string name="about_rust">Bibliotecas do motor e whisper.cpp</string>
+    <string name="about_others">MIT, Apache 2.0 e outras</string>
+    <string name="about_open_failed">Nenhum app conseguiu abrir %1$s</string>
+</resources>
