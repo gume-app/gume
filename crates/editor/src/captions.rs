@@ -14,6 +14,7 @@ pub use crate::text_animation::{TextAnimation, TextLoop, TextMotion};
 pub use crate::text_style::{CaptionTemplate, Highlight, TextAlign, TextPreset};
 use crate::shape::MAX_SHAPE_STROKE;
 use crate::text_animation::{MAX_MOTION, MIN_MOTION};
+use crate::video_track::Cuts;
 
 pub type CaptionId = u64;
 
@@ -437,6 +438,45 @@ impl Caption {
         if self.words.len() != self.text.split_whitespace().count() {
             self.words.clear();
         }
+    }
+
+    /// Closes the item up after `cuts` were taken out of the timeline. With
+    /// `said`, the words said in them go too, where it is known when each
+    /// is; a guess could lose words that are still heard. False if nothing
+    /// is left of the item: too little of it, and not because it was that
+    /// short before.
+    fn close_up(&mut self, cuts: &Cuts, said: bool) -> bool {
+        let (start, before) = (self.start, cuts.before(self.start));
+        let is_gone = |from: f64, to: f64| {
+            let left = cuts.moved(to) - cuts.moved(from);
+            left < MIN_ITEM && left <= (to - from) / 2.0
+        };
+        let gone = cuts.before(self.end) > before && is_gone(self.start, self.end);
+        self.start -= before;
+        self.end = cuts.moved(self.end);
+        if gone {
+            return false;
+        }
+        let mut lost = Vec::new();
+        for word in &mut self.words {
+            let (from, to) = (start + word.start, start + word.end);
+            let cut = cuts.has(from) || cuts.before(to) > cuts.before(from);
+            word.start -= cuts.before(from) - before;
+            word.end -= cuts.before(to) - before;
+            lost.push(said && cut && is_gone(from, to));
+        }
+        if lost.contains(&true) && lost.len() == self.text.split_whitespace().count() {
+            // Each word with the space after it, line breaks too.
+            let starts = self.text.split_whitespace().map(|word| word.as_ptr() as usize - self.text.as_ptr() as usize);
+            let ends = starts.clone().skip(1).chain([self.text.len()]);
+            let kept = starts.zip(ends).zip(&lost).filter(|(_, lost)| !**lost);
+            let text: String = kept.map(|((from, to), _)| &self.text[from..to]).collect();
+            self.text = text.trim_end().to_string();
+            let mut lost = lost.into_iter();
+            self.words.retain(|_| lost.next() == Some(false));
+            return !self.words.is_empty();
+        }
+        true
     }
 
     /// The word being said `t` seconds in; between two words, the last one.
@@ -932,6 +972,17 @@ impl CaptionTrack {
         self.captions
             .retain(|caption| !selected.contains(&caption.id));
         self.anchor = None;
+    }
+
+    /// Closes the track up after `cuts` were taken out of the timeline: items
+    /// move back, get shorter or go. With `said` they are captions, and lose
+    /// the words said in the cuts; a title keeps its text.
+    pub(crate) fn remove_ranges(&mut self, cuts: &Cuts, said: bool) {
+        self.captions.retain_mut(|item| item.close_up(cuts, said));
+        let left: BTreeSet<CaptionId> = self.captions.iter().map(|item| item.id).collect();
+        self.selected.retain(|id| left.contains(id));
+        self.anchor = self.anchor.filter(|id| left.contains(id));
+        self.sort();
     }
 
     /// Applies one style change to every selected caption.

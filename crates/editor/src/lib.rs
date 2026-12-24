@@ -28,6 +28,7 @@ pub mod mixer;
 #[cfg(target_os = "linux")]
 pub mod openh264;
 pub mod paths;
+pub mod pauses;
 mod pixels;
 pub mod project_file;
 mod raster;
