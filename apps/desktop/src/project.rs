@@ -20,6 +20,7 @@ use crate::video_track::{
 };
 
 mod clips;
+mod cutout;
 mod exporting;
 mod library;
 mod motion;
@@ -177,6 +178,8 @@ pub(crate) struct Project {
     pub update: Option<crate::update::Update>,
     /// A speech model downloading on its own, from the models list.
     model_download: Option<(Quality, ExportProgress)>,
+    /// The fine background removal model downloading.
+    fine_model_download: Option<ExportProgress>,
     /// The language automatic captions listen for.
     pub caption_language: Language,
     /// What automatic captions listen to.
@@ -247,6 +250,7 @@ impl Project {
             missing: Vec::new(),
             update: None,
             model_download: None,
+            fine_model_download: None,
             caption_language: Language::from_system(),
             caption_source: CaptionSource::All,
             history: History::default(),

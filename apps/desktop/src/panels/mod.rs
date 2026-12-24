@@ -1,9 +1,11 @@
 mod browser;
+mod fine_model;
 mod inspector;
 mod preview;
 mod timeline;
 
 pub(crate) use browser::Browser;
+pub(crate) use fine_model::fine_model;
 pub(crate) use inspector::Inspector;
 pub(crate) use preview::Preview;
 pub(crate) use timeline::Timeline;

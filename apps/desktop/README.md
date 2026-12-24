@@ -30,7 +30,8 @@ The timeline works like CapCut's:
 - **Transitions**: click the square on a cut between two clips. Dissolve, fade to black, flash white, wipes, slides, zoom or circle, 0.1–3 s, set in the inspector.
 - **Detach audio** (Cmd/Ctrl-Shift-D, or the timeline toolbar) moves the selected video's sound to an audio track of its own, in sync, and silences the video.
 - **Photos** (PNG, JPEG, WebP, BMP) work as clips of any length, on the main track or as overlays; transparency is kept.
-- **Placement**: zoom, rotation, opacity, mirror and flip in the inspector's Video tab; drag the picture in the preview to move it. *Remove background* makes a green or blue screen see-through.
+- **Placement**: zoom, rotation, opacity, mirror and flip in the inspector's Video tab; drag the picture in the preview to move it. *Green screen* makes a plain green or blue wall see-through.
+- **Remove background** (inspector, Video tab) keeps the people in a video or photo and makes the rest see-through, with no green screen: an overlay shows the tracks below, a main-track clip its background color or blur. *Edge* cuts tighter or looser and *Softness* blurs the outline. *Fast* (MediaPipe selfie segmentation) is part of the app, and the preview always uses it. *Fine* (MODNet) is better around hair and fingers and much slower; it is only used in the export, and its model (25 MB) is downloaded once into the app data folder and checked by SHA-256. The export window offers that download when a clip needs it. Everything runs on this computer.
 - **Color**: ready-made filters and brightness, contrast, saturation, temperature, fade and vignette sliders (double-click a slider to reset it). *Apply to all clips* copies them everywhere.
 - **Freeze (F)** holds the picture under the playhead for two seconds; trim its edges for longer. **Cmd/Ctrl-D** duplicates; **Cmd/Ctrl-C/X/V** copy, cut and paste clips, captions and text. The **?** button lists every shortcut.
 - **Text**: the Text tab adds a text, title or label at the playhead. Type its words in the inspector, style it like captions, and drag it in the preview to place it.
@@ -70,6 +71,10 @@ moon run desktop:build   # cargo build --release
 Macs with only the Command Line Tools (no Xcode `metal` compiler) can build with `cargo run --features runtime-shaders`.
 
 The first build compiles GPUI from source and takes a while. The root `Cargo.lock` is committed.
+
+## Licences
+
+OpenCut is MIT. The project menu → *Licences* shows those of the background removal models (Apache 2.0), the font (OFL) and the icons (ISC); FFmpeg's (LGPL 2.1) is in the FFmpeg folder of each package.
 
 ## Platform requirements
 

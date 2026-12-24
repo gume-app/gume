@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use media::{VideoDecoder, VideoFrame};
 
+use crate::cutout::{self, Mattes};
 use crate::look::{BlendMode, Crop, Look, apply};
 use crate::mask::{Mask, cut_out};
 use crate::pixels::{Pixels, blur, for_rows, lerp, pixel, resample, shrink};
@@ -23,6 +24,9 @@ pub struct Decoders {
     /// Photos scaled for the size before this one: a preview goes back and
     /// forth between two, and reading a photo again takes long.
     parked: (Size, HashMap<DecoderKey, VideoDecoder>),
+    mattes: Mattes,
+    /// Why a background could not be removed, until someone asks.
+    trouble: Option<String>,
 }
 
 type Size = (u32, u32);
@@ -54,7 +58,22 @@ impl Decoders {
             open: HashMap::new(),
             masks: HashMap::new(),
             parked: ((0, 0), HashMap::new()),
+            mattes: Mattes::new(false),
+            trouble: None,
         }
+    }
+
+    /// Removes backgrounds with the quality each clip asks for, for
+    /// exports. Otherwise always with the fast one.
+    pub fn with_chosen_cutouts(mut self) -> Self {
+        self.mattes = Mattes::new(true);
+        self
+    }
+
+    /// Why a background is still there in a frame rendered since the last
+    /// call, if one is.
+    pub fn take_trouble(&mut self) -> Option<String> {
+        self.trouble.take()
     }
 
     /// Draws at another size from now on, keeping the files open.
@@ -83,7 +102,7 @@ impl Decoders {
         self.size
     }
 
-    fn decode(&mut self, source: &FrameSource, side: u8) -> Option<VideoFrame> {
+    fn decode(&mut self, source: &FrameSource, side: u8, time: f64) -> Option<VideoFrame> {
         let kept = source.look.crop.kept();
         let key = DecoderKey {
             path: source.path.clone(),
@@ -112,16 +131,48 @@ impl Decoders {
             let decoder = if source.reversed { decoder.with_backward() } else { decoder };
             self.open.insert(key.clone(), decoder);
         }
-        self.open.get_mut(&key)?.frame_at(source.time).ok().flatten()
+        self.open.get_mut(&key)?.frame_at(time).ok().flatten()
+    }
+
+    /// The source's picture as it is in the file, but for the background if
+    /// that is to go: the copy is what it was, small, where it shows blurred.
+    fn cut_out(&mut self, source: &FrameSource, side: u8) -> Option<(VideoFrame, Option<VideoFrame>)> {
+        let Some(cutout) = source.look.cutout else {
+            return Some((self.decode(source, side, source.time)?, None));
+        };
+        let (path, quality) = (&source.path, cutout.quality);
+        if !media::is_still(path) {
+            for time in self.mattes.lead_in(path, source.time, source.reversed, quality) {
+                if let Some(frame) = self.decode(source, side, time) {
+                    // Trouble comes back with the picture itself.
+                    let _ = self.mattes.look(path, &frame, quality);
+                }
+            }
+        }
+        let mut frame = self.decode(source, side, source.time)?;
+        let matte = match self.mattes.matte(path, &frame, source.reversed, quality) {
+            Ok(matte) => matte,
+            Err(error) => {
+                self.trouble = Some(error);
+                return Some((frame, None));
+            }
+        };
+        let whole = matches!(source.background, Background::Blur(_)).then(|| small(&frame));
+        cutout::cut_out(&mut frame, matte, &cutout);
+        let emptied = whole.map(|whole| emptied(whole, &frame));
+        Some((frame, emptied))
     }
 
     /// The source's picture with everything done to it but its placement.
     fn picture(&mut self, source: &FrameSource, side: u8) -> Option<Picture> {
-        let mut frame = self.decode(source, side)?;
+        let (mut frame, mut emptied) = self.cut_out(source, side)?;
         let look = &source.look;
         let mut size = (frame.width as f32, frame.height as f32);
         if look.crop != Crop::default() {
             cut(&mut frame, look.crop);
+            if let Some(emptied) = &mut emptied {
+                cut(emptied, look.crop);
+            }
             // What is left fits (or fills) the canvas like a whole picture.
             let (w, h) = (frame.width as f32, frame.height as f32);
             let (across, down) = (self.size.0 as f32 / w, self.size.1 as f32 / h);
@@ -133,7 +184,11 @@ impl Decoders {
         apply(look, &mut frame.bgra, width);
         crate::effects::apply(&source.effects, source.clip_time, &mut frame);
         // Before the mask: the background shows around it.
-        let behind = self.behind(source, &frame, size);
+        if let Some(emptied) = &mut emptied {
+            let width = emptied.width as usize;
+            apply(look, &mut emptied.bgra, width);
+        }
+        let behind = self.behind(source, &frame, emptied.as_ref(), size);
         if let Some(mask) = look.mask {
             let shape = (width, frame.height as usize);
             let kept = self.masks.get(&side).is_some_and(|(m, s, _)| *m == mask && *s == shape);
@@ -152,8 +207,15 @@ impl Decoders {
     }
 
     /// The canvas behind a main-track picture, if it isn't black and can be
-    /// seen.
-    fn behind(&self, source: &FrameSource, frame: &VideoFrame, size: (f32, f32)) -> Option<Vec<u8>> {
+    /// seen. Blurred, it is the picture itself, or the background taken out
+    /// of it.
+    fn behind(
+        &self,
+        source: &FrameSource,
+        frame: &VideoFrame,
+        emptied: Option<&VideoFrame>,
+        size: (f32, f32),
+    ) -> Option<Vec<u8>> {
         if source.background == Background::Black {
             return None;
         }
@@ -173,7 +235,7 @@ impl Decoders {
                 let [b, g, r, _] = color.to_le_bytes();
                 Some([b, g, r, 255].repeat(width * height))
             }
-            Background::Blur(much) => Some(blurred(frame, width, height, much)),
+            Background::Blur(much) => Some(blurred(emptied.unwrap_or(frame), width, height, much)),
         }
     }
 
@@ -258,20 +320,58 @@ fn cut(frame: &mut VideoFrame, crop: Crop) {
     (frame.width, frame.height, frame.bgra) = (columns.len() as u32, lines.len() as u32, bgra);
 }
 
+/// The longer side of pictures to be blurred: nothing finer than that
+/// survives, so the work is the same at every canvas size.
+const BLURRED: f32 = 120.0;
+
+/// A small copy of a picture, enough to blur.
+fn small(frame: &VideoFrame) -> VideoFrame {
+    let (w, h) = (frame.width as f32, frame.height as f32);
+    let scale = (BLURRED / w.max(h)).min(1.0);
+    let side = |size: f32| ((size * scale).round() as usize).max(1);
+    let from = Pixels { bgra: &frame.bgra, width: frame.width as usize, height: frame.height as usize };
+    let bgra = shrink(from, side(w), side(h));
+    VideoFrame { width: side(w) as u32, height: side(h) as u32, bgra, time: frame.time }
+}
+
+/// A `small` picture without the people that are in `cut`: what is around
+/// them spreads over their place.
+fn emptied(whole: VideoFrame, cut: &VideoFrame) -> VideoFrame {
+    let (width, height) = (whole.width as usize, whole.height as usize);
+    let mut left = whole.bgra.clone();
+    for (pixel, person) in left.chunks_exact_mut(4).zip(small(cut).bgra.chunks_exact(4)) {
+        // Not even an edge of them, which would tint what spreads.
+        let share = 255 - (person[3] as u32 * 3).min(255);
+        pixel.iter_mut().for_each(|value| *value = (*value as u32 * share / 255) as u8);
+    }
+    let mut filled = left.clone();
+    // From near first, then from ever farther away.
+    for radius in [3.0, 8.0, 20.0, 60.0] {
+        let mut spread = left.clone();
+        blur(&mut spread, width, height, radius);
+        for (pixel, near) in filled.chunks_exact_mut(4).zip(spread.chunks_exact(4)) {
+            let missing = 255 - pixel[3] as u32;
+            // Too little to tell a color from is no color.
+            if missing > 0 && near[3] > 8 {
+                for c in 0..4 {
+                    pixel[c] = (pixel[c] as u32 + near[c] as u32 * missing / near[3] as u32).min(255) as u8;
+                }
+            }
+        }
+    }
+    // People everywhere: then they are the background.
+    for (pixel, whole) in filled.chunks_exact_mut(4).zip(whole.bgra.chunks_exact(4)) {
+        if pixel[3] == 0 {
+            pixel.copy_from_slice(whole);
+        }
+    }
+    VideoFrame { bgra: filled, ..whole }
+}
+
 /// A blurred copy of a picture covering the whole canvas.
 fn blurred(frame: &VideoFrame, width: usize, height: usize, much: f32) -> Vec<u8> {
-    // Nothing finer than this survives the blur, so the work is done on a
-    // small copy, the same at every canvas size.
-    const LONGEST: f32 = 120.0;
-    let (w, h) = (frame.width as f32, frame.height as f32);
-    let scale = (LONGEST / w.max(h)).min(1.0);
-    let small = |size: f32| ((size * scale).round() as usize).max(1);
-    let (sw, sh) = (small(w), small(h));
-    let mut bgra = shrink(
-        Pixels { bgra: &frame.bgra, width: frame.width as usize, height: frame.height as usize },
-        sw,
-        sh,
-    );
+    let small = small(frame);
+    let (sw, sh, mut bgra) = (small.width as usize, small.height as usize, small.bgra);
     for pixel in bgra.chunks_exact_mut(4) {
         pixel[3] = 255;
     }

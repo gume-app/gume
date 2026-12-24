@@ -33,6 +33,8 @@ Projects saved by this version don't open in older ones; older projects open her
 - **Text and captions**: style several at once; import and export `.srt`.
 - **Auto captions** in 30 languages, from all tracks, one track or one clip. Runs on your computer;
   download a speech model (82, 264 or 539 MB) once.
+- **Remove background**: keeps the people and clears what is behind them, without a green screen. Runs on
+  your computer; the finer quality downloads a model (25 MB) once.
 - **Photos**, green or blue screen removal, freeze frames, transitions, and detaching a video's sound.
 - **Undo / redo** for everything.
 - **Export**: MP4 up to 4K, choosing frame rate and quality, with the expected file size.
@@ -50,6 +52,9 @@ Projects saved by this version don't open in older ones; older projects open her
 These builds are not code-signed yet.
 - macOS: right-click OpenCut.app → Open the first time, or run `xattr -cr /Applications/OpenCut.app`.
 - Windows: in the SmartScreen prompt choose "More info" → "Run anyway".
+
+The background removal models (MediaPipe selfie segmentation by Google, and MODNet) are under Apache 2.0:
+see Licences in the project menu.
 
 FFmpeg is included under the LGPL 2.1 (licence and build recipe in the app's FFmpeg folder). On Linux,
 the first export downloads the OpenH264 Video Codec provided by Cisco Systems, Inc.

@@ -27,7 +27,8 @@
     <string name="engine_error_empty_timeline">A linha do tempo está vazia</string>
     <string name="engine_error_empty_range">O trecho escolhido está vazio</string>
     <string name="engine_error_cancelled">Cancelado</string>
-    <string name="engine_error_download">Não foi possível baixar o modelo de fala. Verifique sua conexão</string>
+    <string name="engine_error_download">Não foi possível baixar o modelo. Verifique sua conexão</string>
+    <string name="engine_error_fine_model_missing">O recorte detalhado precisa ser baixado antes. Baixe, ou escolha Rápido nesses clipes</string>
     <string name="engine_error_busy">Espere o atual terminar</string>
     <string name="engine_error_crashed">Algo deu errado. Sua edição está a salvo</string>
     <string name="engine_error_other">Algo deu errado: %s</string>
@@ -211,6 +212,8 @@
         <item>caption_qualities.Fast=Mais rápido</item>
         <item>caption_qualities.Better=Melhor</item>
         <item>caption_qualities.Best=O melhor</item>
+        <item>cutout_qualities.Fast=Rápido</item>
+        <item>cutout_qualities.Fine=Detalhado</item>
         <item>formats.Mp4=Vídeo (MP4)</item>
         <item>formats.Hevc=Vídeo menor (HEVC)</item>
         <item>formats.M4a=Só o som (M4A)</item>

@@ -16,6 +16,7 @@ use crate::project::{PreviewTool, Project};
 use crate::theme::{ActiveTheme, ThemeChoice};
 
 mod export_dialog;
+mod licences;
 mod recorder;
 
 actions!(
@@ -134,6 +135,8 @@ pub(crate) struct Shell {
     toasts: usize,
     /// The shortcuts list is open.
     shortcuts_open: bool,
+    /// So is the list of licences.
+    licences_open: bool,
     /// The update banner was dismissed for this run.
     update_dismissed: bool,
 }
@@ -282,6 +285,7 @@ impl Shell {
             toast: None,
             toasts: 0,
             shortcuts_open: false,
+            licences_open: false,
             update_dismissed: false,
         }
     }
@@ -530,6 +534,12 @@ impl Shell {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.menu_open = false;
                         this.shortcuts_open = true;
+                        cx.notify();
+                    })))
+                .child(menu_item("menu-licences", Some(Icon::Info), "Licences", None, window)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.menu_open = false;
+                        this.licences_open = true;
                         cx.notify();
                     })))
                 .child(menu_line(window))
@@ -811,7 +821,7 @@ impl Shell {
 
     /// Whether the editor is what one sees, so its shortcuts may act.
     fn is_editing(&self, cx: &gpui::App) -> bool {
-        !self.home_open && !self.shortcuts_open && !self.project.read(cx).export_dialog
+        !self.home_open && !self.shortcuts_open && !self.licences_open && !self.project.read(cx).export_dialog
     }
 
     /// `with_project` for shortcuts that change the edit.
@@ -823,8 +833,8 @@ impl Shell {
 
     /// Closes the topmost thing open, or selects nothing.
     fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.shortcuts_open || self.menu_open {
-            (self.shortcuts_open, self.menu_open) = (false, false);
+        if self.shortcuts_open || self.licences_open || self.menu_open {
+            (self.shortcuts_open, self.licences_open, self.menu_open) = (false, false, false);
             return cx.notify();
         }
         if self.home_open {
@@ -974,6 +984,7 @@ impl Render for Shell {
         let toast_bottom = if recording && !self.home_open { 230. } else { 18. };
         let recorder = (recording && !self.home_open).then(|| self.recorder(window, cx));
         let shortcuts = self.shortcuts_open.then(|| self.shortcuts_dialog(window, cx));
+        let licences = self.licences_open.then(|| self.licences_dialog(window, cx));
 
         div()
             .key_context(KEY_CONTEXT)
@@ -1062,6 +1073,7 @@ impl Render for Shell {
             .children(recorder)
             .when_some(export_dialog, |this, dialog| this.child(dialog))
             .when_some(shortcuts, |this, dialog| this.child(dialog))
+            .when_some(licences, |this, dialog| this.child(dialog))
     }
 }
 

@@ -14,3 +14,12 @@ license = "MIT"
 
 [workspace.dependencies]
 gpui = "0.2.2"
+
+# Tests and debug builds run the neural networks too, a hundred times slower
+# unless optimized.
+[profile.dev.package]
+rten.opt-level = 3
+rten-gemm.opt-level = 3
+rten-simd.opt-level = 3
+rten-tensor.opt-level = 3
+rten-vecmath.opt-level = 3

@@ -12,6 +12,7 @@ use media::{EncodeSettings, Encoder, GifEncoder, Streams, VideoCodec};
 use crate::mixer::TrackAudio;
 use crate::caption_render::CaptionPainter;
 use crate::captions::CaptionTrack;
+use crate::cutout::{FINE_MODEL_MISSING, Quality};
 use crate::record::WavWriter;
 use crate::render::Decoders;
 use crate::video_track::VideoTrack;
@@ -372,7 +373,18 @@ fn check(job: &ExportJob, output: &OutputOptions) -> Result<(), String> {
     if !output.format.has_picture() && !job.video.audio_plan(start).iter().any(heard) {
         return Err("There is no sound to export".into());
     }
+    if needs_fine_model(&job.video, output) {
+        return Err(FINE_MODEL_MISSING.into());
+    }
     Ok(())
+}
+
+/// Whether a clip in this export has its background removed finely and the
+/// model for it isn't here yet. The export would fail: offer
+/// `cutout::spawn_download` first.
+pub fn needs_fine_model(video: &VideoTrack, output: &OutputOptions) -> bool {
+    let (start, end) = output.span(video.duration());
+    output.format.has_picture() && !Quality::Fine.is_ready() && video.cuts_out_finely(start, end)
 }
 
 fn run(
@@ -410,12 +422,16 @@ struct Frames<'a> {
 
 impl<'a> Frames<'a> {
     fn new(job: &'a ExportJob, size: (u32, u32)) -> Self {
-        Self { job, size, decoders: Decoders::new(size, true), painter: CaptionPainter::new() }
+        Self { job, size, decoders: Decoders::new(size, true).with_chosen_cutouts(), painter: CaptionPainter::new() }
     }
 
-    fn at(&mut self, time: f64) -> Vec<u8> {
+    fn at(&mut self, time: f64) -> Result<Vec<u8>, String> {
         let job = self.job;
         let mut canvas = self.decoders.render_with(&job.video.frame_plan(time), &job.video.overlays(time));
+        // Better no file than one with a background left in.
+        if let Some(trouble) = self.decoders.take_trouble() {
+            return Err(trouble);
+        }
         self.painter.draw_at(
             &mut canvas,
             self.size.0,
@@ -423,7 +439,7 @@ impl<'a> Frames<'a> {
             job.captions.active_at(time).chain(job.texts.active_at(time)),
             time,
         );
-        canvas
+        Ok(canvas)
     }
 }
 
@@ -490,7 +506,7 @@ fn write_video(job: &ExportJob, output: &OutputOptions, path: &Path, report: Rep
     for index in 0..count {
         report(index, count)?;
         encoder
-            .write_video(&frames.at(start + index as f64 / fps))
+            .write_video(&frames.at(start + index as f64 / fps)?)
             .map_err(|error| format!("Could not encode video: {error}"))?;
         // Sound up to the end of this frame.
         encoder
@@ -540,7 +556,7 @@ fn write_gif(job: &ExportJob, output: &OutputOptions, path: &Path, report: Repor
     let count = frame_count(end - start, rate as f64);
     for index in 0..count {
         report(index, count)?;
-        gif.write_video(&frames.at(start + index as f64 / rate as f64))
+        gif.write_video(&frames.at(start + index as f64 / rate as f64)?)
             .map_err(|error| format!("Could not encode the GIF: {error}"))?;
     }
     gif.finish().map_err(|error| format!("Could not finish the file: {error}"))?;
@@ -554,7 +570,7 @@ fn write_png(job: &ExportJob, output: &OutputOptions, path: &Path) -> Result<&'s
     if time >= job.duration - 1e-6 {
         time = (job.duration - 1.0 / job.video.frame_rate().max(1.0)).max(0.0);
     }
-    let canvas = Frames::new(job, (settings.width, settings.height)).at(time);
+    let canvas = Frames::new(job, (settings.width, settings.height)).at(time)?;
     media::save_png(path, settings.width, settings.height, &canvas)
         .map_err(|error| format!("Could not save the picture: {error}"))?;
     Ok("png")
@@ -1094,6 +1110,57 @@ mod tests {
         assert!(r.abs_diff(b) < 12 && g.abs_diff(b) < 12 && b > 10, "gray: {r} {g} {b}");
         let _ = std::fs::remove_file(out);
         let _ = std::fs::remove_file(photo);
+    }
+
+    #[test]
+    fn a_fine_cutout_waits_for_its_model() {
+        use crate::cutout::Cutout;
+        use crate::look::Look;
+        use crate::video_track::{LaneKind, TrackId};
+
+        let path = fixture();
+        let info = media::probe(&path).unwrap();
+        let mut video = VideoTrack::default();
+        let id = video.add_media(path, info);
+        let main = video.append(id).unwrap();
+        let with = |quality| Look { cutout: Some(Cutout { quality, ..Cutout::default() }), ..Look::default() };
+        let output = |range| OutputOptions { range, ..OutputOptions::default() };
+        video.set_look(main, with(Quality::Fast));
+        assert!(!needs_fine_model(&video, &output(None)));
+        // One set to fine, over the end of the main track, and frozen after.
+        let over = video.add_to_lane(LaneKind::Video, id, 2.0).unwrap();
+        video.set_look(over, with(Quality::Fine));
+        assert!(video.cuts_out_finely(0.0, 3.0) && !video.cuts_out_finely(0.0, 1.5));
+        assert!(video.cuts_out_finely(2.5, 2.5), "a single picture");
+        let lane = video.lanes()[0].id;
+        video.set_hidden(TrackId::Lane(lane), true);
+        assert!(!video.cuts_out_finely(0.0, 5.0));
+        video.set_look(main, with(Quality::Fine));
+        let frozen = video.freeze_at(1.0, 1.0).unwrap();
+        assert_eq!(video.look(frozen), Some(with(Quality::Fine)));
+
+        if Quality::Fine.is_ready() {
+            return;
+        }
+        assert!(needs_fine_model(&video, &output(Some((0.0, 0.5)))));
+        let sound = OutputOptions { format: ExportFormat::Wav, ..OutputOptions::default() };
+        assert!(!needs_fine_model(&video, &sound), "sound needs no picture");
+        let out = std::env::temp_dir().join(format!("opencut-fine-{}.mp4", std::process::id()));
+        let job = ExportJob {
+            duration: video.duration(),
+            video,
+            captions: CaptionTrack::default(),
+            texts: CaptionTrack::default(),
+            options: ExportOptions { resolution: Resolution::Source, ..ExportOptions::default() },
+        };
+        let events = spawn(job, out.clone(), Arc::new(AtomicBool::new(false)));
+        let failed = events.iter().find_map(|event| match event {
+            ExportEvent::Failed(error) => Some(error),
+            ExportEvent::Done { .. } => panic!("exported something else"),
+            ExportEvent::Progress(_) => None,
+        });
+        assert_eq!(failed.as_deref(), Some(FINE_MODEL_MISSING));
+        assert!(!out.exists());
     }
 
     /// Downloads Cisco's codec, so it only runs when asked for:

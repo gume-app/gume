@@ -10,14 +10,14 @@ use gpui::{
 };
 
 use super::{
-    Browser, Edit, GAP, PADDING, Pick, field_box, heading, hint, new_rows, progress_bar, scrolling,
+    Browser, Edit, GAP, PADDING, Pick, field_box, heading, hint, new_rows, scrolling,
 };
 use crate::assets::Icon;
 use crate::autocaption::{Language, Quality};
 use crate::captions::{CaptionId, CaptionTemplate, SelectMode, StyleChange, TextPreset, format_timestamp, srt};
 use crate::components::{
     Button, ButtonSize, ButtonVariant, ContextMenuItem, ContextMenuItemVariant, Select, SelectOption, TextInput,
-    empty_state, icon_view, text_tabs, tile_grid,
+    empty_state, icon_view, progress_bar, text_tabs, tile_grid,
 };
 use crate::drag::Dragged;
 use crate::panels::on_project;
