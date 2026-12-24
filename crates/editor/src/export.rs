@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use media::{EncodeSettings, Encoder, GifEncoder, Streams, VideoCodec};
 
@@ -338,15 +338,21 @@ pub fn spawn_as(
     std::thread::Builder::new()
         .name("export".into())
         .spawn(move || {
-            // Checked before touching the file: it may be there already.
             let result = check(&job, &output).and_then(|()| {
-                let mut result = run(&job, &output, &path, &cancel, &events);
+                // Written beside the file and put in its place once whole:
+                // what was there stays if this fails or is cancelled.
+                let (path, unfinished) = places(&path)?;
+                let mut result = run(&job, &output, &unfinished, &cancel, &events);
                 // Also when cancelled during the very last step.
                 if cancel.load(Ordering::SeqCst) {
                     result = Err("Export cancelled".into());
                 }
+                let result = result.and_then(|encoder| {
+                    let placed = std::fs::rename(&unfinished, &path);
+                    placed.map(|()| encoder).map_err(|error| format!("Could not save the file: {error}"))
+                });
                 if result.is_err() {
-                    let _ = std::fs::remove_file(&path);
+                    let _ = std::fs::remove_file(&unfinished);
                 }
                 result
             });
@@ -357,6 +363,27 @@ pub fn spawn_as(
         })
         .expect("failed to start the export thread");
     receiver
+}
+
+/// Where an export to `path` ends up, and where it is written until it is
+/// whole: in the same folder, as moving it from another disk would copy it.
+fn places(path: &Path) -> Result<(PathBuf, PathBuf), String> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    // A link stays one, and gets the file it leads to replaced.
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if path.exists() {
+        // Now rather than after all the work: it may be protected, or open
+        // in another program.
+        let opened = std::fs::OpenOptions::new().write(true).open(&path);
+        opened.map_err(|error| format!("Could not replace the file: {error}"))?;
+    }
+    let mut name = format!(".export-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+    // The kind of file is told by it.
+    if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
+        name = format!("{name}.{extension}");
+    }
+    let unfinished = path.with_file_name(name);
+    Ok((path, unfinished))
 }
 
 fn check(job: &ExportJob, output: &OutputOptions) -> Result<(), String> {
@@ -1016,6 +1043,47 @@ mod tests {
             assert!(matches!(events.iter().last(), Some(ExportEvent::Failed(_))), "{format:?}");
             assert!(!out.exists());
         }
+    }
+
+    #[test]
+    fn what_was_there_stays_until_the_new_one_is_whole() {
+        let footage = fixture();
+        let mut video = VideoTrack::default();
+        let id = video.add_media(footage.clone(), media::probe(&footage).unwrap());
+        video.append(id);
+        let folder = std::env::temp_dir().join(format!("opencut-replaced-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let out = folder.join("holiday.wav");
+        std::fs::write(&out, "last year's").unwrap();
+        let export = |path: &Path, cancelled: bool| {
+            let job = ExportJob {
+                duration: video.duration(),
+                video: video.clone(),
+                captions: CaptionTrack::default(),
+                texts: CaptionTrack::default(),
+                options: ExportOptions::default(),
+            };
+            let output = OutputOptions { format: ExportFormat::Wav, ..OutputOptions::default() };
+            let events = spawn_as(job, output, path.to_path_buf(), Arc::new(AtomicBool::new(cancelled)));
+            matches!(events.iter().last(), Some(ExportEvent::Done { .. }))
+        };
+        let files = || std::fs::read_dir(&folder).unwrap().count();
+        assert!(!export(&out, true));
+        assert_eq!((std::fs::read(&out).unwrap().as_slice(), files()), (&b"last year's"[..], 1));
+        #[cfg(unix)]
+        {
+            let link = folder.join("link.wav");
+            std::os::unix::fs::symlink(&out, &link).unwrap();
+            assert!(export(&link, false));
+            assert!(link.is_symlink());
+            assert!(std::fs::read(&out).unwrap().starts_with(b"RIFF"), "the file it leads to");
+            std::fs::remove_file(link).unwrap();
+        }
+        assert!(export(&out, false));
+        assert!(std::fs::read(&out).unwrap().starts_with(b"RIFF"));
+        assert_eq!(files(), 1, "nothing is left beside it");
+        assert!(!export(&folder.join("gone").join("new.wav"), false));
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]

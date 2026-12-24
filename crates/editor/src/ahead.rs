@@ -398,7 +398,6 @@ impl Ahead {
         let waited = start.elapsed() > WAITED || std::mem::take(&mut self.fell_behind);
         let step = if waited { step.max(frame) } else { frame };
         self.pace += (step - self.pace) / 4.0;
-        eprintln!("T {:.3} skip {skip} wait {:.3} step {step:.3} pace {:.3} left {:?}", taken.as_ref().map_or(0.0, |t| t.0), start.elapsed().as_secs_f64(), self.pace, self.under_way.iter().map(|o| ((o.time*30.0).round(), o.wanted())).collect::<Vec<_>>());
         taken
     }
 
