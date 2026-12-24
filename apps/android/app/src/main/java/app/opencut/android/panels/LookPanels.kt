@@ -63,13 +63,14 @@ import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
 // How clips look and move. The panels are in LookColor.kt (filters, colours,
-// effects, chroma key, blend, background), LookPlace.kt (transform, crop,
+// effects, green screen, blend, background), CutoutPanel.kt (what is behind
+// people), LookPlace.kt (transform, crop,
 // mask) and LookMotion.kt (animations, keyframes, transitions, speed); here
 // is what they share.
 
 /** The panels here that work. Until one is listed, the toolbar has no button for it. */
 val lookPanelsReady: Set<Panel> = setOf(
-    Panel.Filters, Panel.Adjust, Panel.Effects, Panel.Transform, Panel.Mask, Panel.ChromaKey,
+    Panel.Cutout, Panel.Filters, Panel.Adjust, Panel.Effects, Panel.Transform, Panel.Mask, Panel.ChromaKey,
     Panel.Blend, Panel.Background, Panel.Animations, Panel.Keyframes, Panel.Speed, Panel.Transitions,
 )
 

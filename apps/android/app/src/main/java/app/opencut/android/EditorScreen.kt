@@ -79,7 +79,7 @@ import java.io.File
 private val ready: Set<Panel> = textPanelsReady + lookPanelsReady + soundPanelsReady + exportPanelsReady + mediaPanelsReady
 
 /** What there is to say before the project closes. */
-private enum class Leaving { Importing, Captions, Model, NotSaved }
+private enum class Leaving { Importing, Captions, Model, CutoutModel, NotSaved }
 
 /**
  * The editor: preview on top, transport, timeline, and at the bottom the
@@ -130,6 +130,7 @@ fun EditorScreen(project: File?, onSaved: (File) -> Unit, onClose: () -> Unit) {
             editor.importing -> Leaving.Importing
             editor.jobs.captions?.done == false -> Leaving.Captions
             editor.jobs.model?.done == false -> Leaving.Model
+            editor.jobs.cutoutModel?.done == false -> Leaving.CutoutModel
             else -> return leave()
         }
     }
@@ -137,7 +138,7 @@ fun EditorScreen(project: File?, onSaved: (File) -> Unit, onClose: () -> Unit) {
     BackHandler {
         when {
             ui.fullScreen -> ui.fullScreen = false
-            ui.panel != null -> ui.closePanel()
+            ui.panel != null -> ui.done()
             editor.timeline.selectionSize > 0 -> editor.selectNone()
             ui.group != null -> ui.group = null
             else -> close()
@@ -186,6 +187,7 @@ private fun LeaveDialog(why: Leaving, onDismiss: () -> Unit, onLeave: () -> Unit
     val text = when (why) {
         Leaving.Importing -> R.string.shell_close_importing
         Leaving.Captions -> R.string.shell_close_captions
+        Leaving.CutoutModel -> R.string.shell_close_cutout_model
         else -> R.string.shell_close_model
     }
     ConfirmDialog(
@@ -266,7 +268,7 @@ private fun Body(editor: Editor, ui: EditorUi, width: Dp, height: Dp, pick: (Imp
         },
         bottom = {
             Box(Modifier.fillMaxWidth().background(Palette.Card)) {
-                if (panel == null) Toolbar(editor, ui, pick) else PanelHost(panel, editor, ui::closePanel)
+                if (panel == null) Toolbar(editor, ui, pick) else PanelHost(panel, editor, ui::done)
             }
         },
     )
@@ -282,6 +284,19 @@ private fun BoxScope.Notices(editor: Editor, ui: EditorUi) {
             // Nobody knows how long the other stages take.
             val progress = captions.progress.takeIf { captions.stage == "downloading" || captions.stage == "listening" }
             Working(stringResource(R.string.shell_captioning), progress, { editor.cancel("captions") }) { ui.open(Panel.AutoCaptions) }
+        }
+        val fine = editor.jobs.cutoutModel
+        // Whether the panel would have something to say about what is selected.
+        val timeline = editor.timeline
+        val fits = timeline.selectedClips.any { isPicture(timeline, it) && !timeline.isLocked(it) }
+        val shown = when (ui.panel) {
+            Panel.Cutout -> fits
+            Panel.Export -> editor.exported == null
+            else -> false
+        }
+        if (fine?.done == false && !shown) {
+            val open = { ui.open(Panel.Cutout) }.takeIf { fits }
+            Working(stringResource(R.string.look_cutout_downloading), fine.progress, { editor.cancel("cutout_model") }, open)
         }
         MessageBar(editor.message, { editor.message = null })
     }
@@ -560,6 +575,8 @@ private fun clipTools(editor: Editor, ui: EditorUi, clip: Clip): List<Tool> {
             .takeIf { clip.id in misfits && !timeline.isLocked(clip) },
         Tool(R.drawable.ic_square_split_horizontal, R.string.shell_split, action = editor::split),
         Tool(R.drawable.ic_trash_2, R.string.shell_delete, action = editor::delete),
+        // In sight on the narrowest screens too.
+        picture(ui.tool(Panel.Cutout, R.drawable.ic_eraser, R.string.shell_cutout)),
         Tool(R.drawable.ic_arrow_left_to_line, R.string.shell_trim_start) { editor.trimToPlayhead(Edge.Start) },
         Tool(R.drawable.ic_arrow_right_to_line, R.string.shell_trim_end) { editor.trimToPlayhead(Edge.End) },
         moving(ui.tool(Panel.Speed, R.drawable.ic_gauge, R.string.shell_speed)),
@@ -623,6 +640,7 @@ private fun PanelHost(panel: Panel, editor: Editor, onClose: () -> Unit) {
         Panel.Shapes -> ShapesPanel(editor, onClose)
         Panel.CaptionsList -> CaptionsListPanel(editor, onClose)
         Panel.AutoCaptions -> AutoCaptionsPanel(editor, onClose)
+        Panel.Cutout -> CutoutPanel(editor, onClose)
         Panel.Filters -> FiltersPanel(editor, onClose)
         Panel.Adjust -> AdjustPanel(editor, onClose)
         Panel.Effects -> EffectsPanel(editor, onClose)

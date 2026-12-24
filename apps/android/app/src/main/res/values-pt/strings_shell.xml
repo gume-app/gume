@@ -43,7 +43,8 @@
     <string name="shell_transform">Transformar</string>
     <string name="shell_blend">Mesclar</string>
     <string name="shell_mask">Máscara</string>
-    <string name="shell_chroma_key">Chroma key</string>
+    <string name="shell_cutout">Remover fundo</string>
+    <string name="shell_chroma_key">Tela verde</string>
     <string name="shell_keyframes">Keyframes</string>
     <string name="shell_sound_tools">Som</string>
     <string name="shell_beats">Batidas</string>
@@ -69,6 +70,7 @@
     <string name="shell_close_importing">Ainda há arquivos sendo copiados. Fechar interrompe a cópia, e eles não entram no projeto.</string>
     <string name="shell_close_captions">As legendas ainda estão sendo criadas. Fechar interrompe isso, e nenhuma será adicionada.</string>
     <string name="shell_close_model">Um modelo de fala ainda está sendo baixado. Fechar interrompe o download.</string>
+    <string name="shell_close_cutout_model">A qualidade Detalhado de Remover fundo ainda está sendo baixada. Fechar interrompe o download.</string>
     <string name="shell_not_saved">Não foi possível salvar o projeto</string>
     <string name="shell_not_saved_text">O celular pode estar cheio. Se fechar agora, você perde tudo desde o último salvamento.</string>
     <string name="shell_try_again">Tentar de novo</string>

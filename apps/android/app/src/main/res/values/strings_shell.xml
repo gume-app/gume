@@ -43,7 +43,8 @@
     <string name="shell_transform">Transform</string>
     <string name="shell_blend">Blend</string>
     <string name="shell_mask">Mask</string>
-    <string name="shell_chroma_key">Chroma key</string>
+    <string name="shell_cutout">Remove background</string>
+    <string name="shell_chroma_key">Green screen</string>
     <string name="shell_keyframes">Keyframes</string>
     <string name="shell_sound_tools">Sound</string>
     <string name="shell_beats">Beats</string>
@@ -69,6 +70,7 @@
     <string name="shell_close_importing">Files are still being copied in. Closing stops that, and they will not be in the project.</string>
     <string name="shell_close_captions">Captions are still being written. Closing stops that, and none will be added.</string>
     <string name="shell_close_model">A speech model is still downloading. Closing stops that.</string>
+    <string name="shell_close_cutout_model">The Fine quality of Remove background is still downloading. Closing stops that.</string>
     <string name="shell_not_saved">The project could not be saved</string>
     <string name="shell_not_saved_text">The phone may be full. If you close now, everything since it was last saved is lost.</string>
     <string name="shell_try_again">Try again</string>

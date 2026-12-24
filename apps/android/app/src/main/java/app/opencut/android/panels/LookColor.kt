@@ -267,7 +267,7 @@ private fun EffectList(chosen: Chosen) {
     if (effects.size > 1) Hint(stringResource(R.string.look_effects_order))
 }
 
-// --- Chroma key, blend, background -----------------------------------------------
+// --- Green screen, blend, background -----------------------------------------------
 
 @Composable
 fun ChromaKeyPanel(editor: Editor, onClose: () -> Unit) = LookPanel(editor, R.string.look_chroma_key, onClose) { chosen ->

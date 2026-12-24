@@ -28,7 +28,7 @@
     <string name="engine_error_empty_range">The chosen stretch is empty</string>
     <string name="engine_error_cancelled">Cancelled</string>
     <string name="engine_error_download">Could not download the model. Check your connection</string>
-    <string name="engine_error_fine_model_missing">Fine background removal needs a download first. Download it, or choose Fast for these clips</string>
+    <string name="engine_error_fine_model_missing">The Fine quality of Remove background has to be downloaded first. Download it, or choose Fast for these clips</string>
     <string name="engine_error_busy">Wait for the current one to finish</string>
     <string name="engine_error_crashed">Something went wrong. Your edit is safe</string>
     <string name="engine_error_other">Something went wrong: %s</string>

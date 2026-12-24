@@ -61,13 +61,13 @@ import app.opencut.android.ui.ratioName
 fun FormatPanel(editor: Editor, onClose: () -> Unit) {
     val timeline = editor.timeline
     // The project's own shape, that has no number, goes last.
-    val aspects = editor.catalog.aspects.sortedBy { ratioOf(it.value) ?: Float.MAX_VALUE }
+    val aspects = editor.catalog.aspects.sortedBy { it.ratio ?: Float.MAX_VALUE }
     PanelFrame(stringResource(R.string.export_format), onClose) {
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             aspects.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     row.forEach { aspect ->
-                        AspectCard(aspect, ratioOf(aspect.value) ?: timeline.originalRatio(), aspect.value == timeline.aspect) {
+                        AspectCard(aspect, aspect.ratio ?: timeline.originalRatio(), aspect.value == timeline.aspect) {
                             if (aspect.value != timeline.aspect) editor.setAspect(aspect.value)
                         }
                     }
@@ -101,19 +101,13 @@ private fun RowScope.AspectCard(aspect: AspectChoice, ratio: Float, on: Boolean,
         // "Original" says which shape that is in its place.
         FitText(ratioName(ratio), color, MaterialTheme.typography.labelLarge)
         Text(
-            if (ratioOf(aspect.value) == null) aspect.label else aspect.hint,
+            if (aspect.ratio == null) aspect.label else aspect.hint,
             color = Palette.MutedForeground,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
     }
-}
-
-/** "16:9" as a number; null for "Original". */
-private fun ratioOf(aspect: String): Float? {
-    val (width, height) = aspect.split(':').mapNotNull(String::toFloatOrNull).takeIf { it.size == 2 } ?: return null
-    return width / height
 }
 
 /** Of the first clip with a picture, which "Original" follows. */

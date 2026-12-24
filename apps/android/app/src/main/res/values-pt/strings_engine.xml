@@ -28,7 +28,7 @@
     <string name="engine_error_empty_range">O trecho escolhido está vazio</string>
     <string name="engine_error_cancelled">Cancelado</string>
     <string name="engine_error_download">Não foi possível baixar o modelo. Verifique sua conexão</string>
-    <string name="engine_error_fine_model_missing">O recorte detalhado precisa ser baixado antes. Baixe, ou escolha Rápido nesses clipes</string>
+    <string name="engine_error_fine_model_missing">A qualidade Detalhado de Remover fundo precisa ser baixada antes. Baixe, ou escolha Rápido nesses clipes</string>
     <string name="engine_error_busy">Espere o atual terminar</string>
     <string name="engine_error_crashed">Algo deu errado. Sua edição está a salvo</string>
     <string name="engine_error_other">Algo deu errado: %s</string>

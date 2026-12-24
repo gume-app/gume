@@ -15,8 +15,10 @@ Kotlin + Jetpack Compose.
   hidden, muted, locked, named and reordered.
 - **Clips**: split, cut before or after the playhead, copy, paste, duplicate, speed (pitch kept), reverse,
   freeze frame, replace, detach audio, lift to an overlay.
-- **Picture**: filters, colour, effects, position, crop, masks, chroma key, blending, backgrounds,
+- **Picture**: filters, colour, effects, position, crop, masks, green screen, blending, backgrounds,
   animations, keyframes, transitions. Things are moved, resized and turned on the preview.
+- **Remove background**: keeps the people and clears the rest, with a colour, a blur or another video behind. Fast works at once;
+  Fine, for exports, is downloaded once (25 MB).
 - **Tall and wide videos**: the preview takes the room each shape needs; full screen turns the phone for wide ones; clips of
   another shape are fitted, filled or given a blurred background in one tap; a guide shows what TikTok, Reels and Shorts cover.
 - **Sound**: volume, fades, noise reduction, even loudness, equalizer, voice effects, pan, beats, lowering
