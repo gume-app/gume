@@ -47,6 +47,7 @@ img{display:block;max-width:100%;height:auto}
 .lead{font-size:clamp(1.1rem,1.8vw,1.35rem);line-height:1.45;max-width:36ch}
 .get{display:grid;gap:10px;justify-items:start}
 .get small{font-size:.95rem;color:var(--ink)}
+.give{margin-top:28px}
 .stage{--cut:clamp(18px,4vw,52px);background:var(--night);padding:clamp(8px,1.2vw,16px)}
 
 .section{padding-top:clamp(84px,12vw,160px)}
