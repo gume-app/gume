@@ -1,9 +1,14 @@
 name: Download page
 
-# Publishes site/ on GitHub Pages. Only by hand until Gume's own page is in
-# site/; then also on pushes to it and after each "Desktop release", so that
-# its saved list of files is current.
+# Publishes site/ on GitHub Pages: when it changes, and after each "Desktop
+# release", so that its saved list of files is current.
 on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  workflow_run:
+    workflows: [Desktop release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
