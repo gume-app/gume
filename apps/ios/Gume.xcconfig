@@ -1,0 +1,7 @@
+// What the store asks once and keeps: decide before the first upload.
+PRODUCT_BUNDLE_IDENTIFIER = io.github.gumeapp.gume
+MARKETING_VERSION = 0.13.2
+// Higher with every upload.
+CURRENT_PROJECT_VERSION = 1
+// The ten letters of the Apple developer team; empty builds for simulators.
+DEVELOPMENT_TEAM =

@@ -2521,6 +2521,8 @@ dependencies = [
  "gume-editor",
  "gume-media",
  "image",
+ "objc2",
+ "objc2-foundation",
  "serde",
  "serde_json",
  "uds_windows",
@@ -2546,6 +2548,17 @@ dependencies = [
  "sys-locale",
  "ureq",
  "whisper-rs",
+]
+
+[[package]]
+name = "gume-ios"
+version = "0.8.0"
+dependencies = [
+ "flume",
+ "gume-android",
+ "gume-editor",
+ "gume-media",
+ "serde_json",
 ]
 
 [[package]]

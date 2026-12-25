@@ -1,0 +1,19 @@
+[package]
+name = "gume-ios"
+description = "The Gume engine for the iPhone and iPad app, over a C interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "gume_ios"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+editor = { package = "gume-editor", path = "../../../crates/editor" }
+media = { package = "gume-media", path = "../../../crates/media" }
+# The commands and the state are the same as the Android app's; its entry
+# points for Java are left out by the linker.
+gume-android = { path = "../../android/rust" }
+flume = "0.11"
+serde_json = "1"

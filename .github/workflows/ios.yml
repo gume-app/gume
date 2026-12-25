@@ -1,0 +1,121 @@
+name: iOS
+
+# Builds the iPhone and iPad app and goes through a whole edit in their
+# simulators. Nothing is signed or sent to Apple.
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/ios/**"
+      - "apps/android/rust/**"
+      - "crates/**"
+      - "Cargo.lock"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  simulators:
+    name: iPhone and iPad simulators
+    # The one with Xcode 27; only Apple silicon has it.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the pinned versions
+        id: pins
+        run: |
+          echo "rust=$(sed -n 's/^rust *= *"\(.*\)"/\1/p' .prototools)" >> "$GITHUB_OUTPUT"
+          echo "bun=$(sed -n 's/^bun *= *"\(.*\)"/\1/p' .prototools)" >> "$GITHUB_OUTPUT"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.rust }}
+          targets: aarch64-apple-ios-sim,aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Cache FFmpeg
+        uses: actions/cache@v4
+        with:
+          path: .cache/media
+          key: ffmpeg-ios-${{ hashFiles('crates/media/setup/**') }}
+
+      - name: Get a program to make the test video with
+        run: brew list ffmpeg >/dev/null 2>&1 || brew install --quiet ffmpeg
+
+      - name: Build the engine for simulators
+        run: apps/ios/build-engine.sh iphonesimulator
+
+      - name: Build the app and its test
+        run: |
+          cd apps/ios
+          xcodebuild build-for-testing -project Gume.xcodeproj -scheme Gume \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/derived \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet
+          du -sh build/derived/Build/Products/Release-iphonesimulator/Gume.app
+
+      - name: Edit and export on an iPhone and an iPad
+        run: |
+          mkdir -p out
+          ffmpeg -v error -f lavfi -i testsrc2=size=1080x1920:rate=30:duration=12 \
+            -f lavfi -i sine=frequency=440:duration=12 -c:v libx264 -pix_fmt yuv420p -c:a aac out/test.mp4
+          failed=0
+          for kind in iPhone iPad; do
+            device=$(xcrun simctl list devices available -j |
+              jq -r --arg kind "$kind" '[.devices | to_entries | sort_by(.key) | reverse[] | .value[] | select(.name | startswith($kind))][0].udid')
+            xcrun simctl boot "$device"
+            xcrun simctl bootstatus "$device" -b >/dev/null
+            xcrun simctl addmedia "$device" out/test.mp4
+            (while sleep 1; do ps -axo rss=,comm= | awk '/Gume.app\/Gume$/ {print $1}'; done > "out/$kind-memory.txt") &
+            watcher=$!
+            (cd apps/ios && xcodebuild test-without-building -project Gume.xcodeproj -scheme Gume \
+              -destination "id=$device" -derivedDataPath build/derived \
+              -resultBundlePath "$GITHUB_WORKSPACE/out/$kind.xcresult" -quiet) || failed=1
+            kill $watcher || true
+            sort -n "out/$kind-memory.txt" | tail -1 | awk -v k="$kind" '{print k ": most memory " int($1/1024) " MB"}'
+            home=$(xcrun simctl get_app_container "$device" io.github.gumeapp.gume data || true)
+            cat "$home/tmp/playback.txt" || true
+            video=$(ls "$home/Library/Caches/Gume exports/"*.mp4 | head -1)
+            swift apps/ios/tools/check-export.swift "$video" || failed=1
+            cp "$video" "out/$kind-exported.mp4" || true
+            xcrun xcresulttool export attachments --path "out/$kind.xcresult" --output-path "out/$kind" || true
+            xcrun simctl shutdown "$device"
+          done
+          exit $failed
+
+      # What a device needs is another build: it must compile and link too.
+      - name: Build for devices, unsigned
+        run: |
+          apps/ios/build-engine.sh iphoneos
+          cd apps/ios
+          xcodebuild build -project Gume.xcodeproj -scheme Gume -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/derived CODE_SIGNING_ALLOWED=NO -quiet
+          app=build/derived/Build/Products/Release-iphoneos/Gume.app
+          du -sh "$app" "$app"/Frameworks/* "$app/Gume"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Gume.zip" && du -h "$RUNNER_TEMP/Gume.zip"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-simulators
+          path: |
+            out
+            !out/*.xcresult
