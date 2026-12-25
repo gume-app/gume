@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gume: a free, open source video editor for computers and Android</title>
+<meta name="description" content="Cut, caption and export in up to 4K. Open source, with no account and no watermark, for Windows, macOS, Linux and Android.">
+<meta property="og:title" content="Gume: a free, open source video editor for computers and Android">
+<meta property="og:description" content="Cut, caption and export in up to 4K. Open source, with no account and no watermark, for Windows, macOS, Linux and Android.">
+<meta property="og:image" content="https://gume-app.github.io/gume/pictures/share.png">
+<meta name="theme-color" content="#ff9a3d">
+<link rel="alternate" hreflang="pt-BR" href="https://gume-app.github.io/gume/">
+<link rel="alternate" hreflang="en" href="https://gume-app.github.io/gume/en.html">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#download">Go to downloads</a>
+<header class="wrap top">
+<a class="brand" href="./en.html"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M404 194 317 107H194l-87 87v123l87 87h123l87-87v-79H276l-58 58h112v34H181V181h149l37 37Z" transform="translate(-79 -79) scale(1.31)"/></svg>Gume</a>
+<nav><a href="docs/en.html">Documentation</a><a class="gh" href="https://github.com/gume-app/gume">GitHub</a><a href="./" lang="pt-BR" hreflang="pt-BR" data-lang="pt">Português</a></nav>
+</header>
+<main>
+<div class="wrap hero">
+<h1>Edit video without leaving a mark.</h1>
+<div class="hero-foot">
+<p class="lead">Gume is an open source video editor for Windows, macOS, Linux and Android. No account, no watermark, and your files stay with you.</p>
+<div class="get"><a class="btn cut" id="get" href="#download">Download Gume</a><small id="version"></small></div>
+</div>
+</div>
+<div class="wrap"><div class="stage cut"><img src="pictures/editor.webp" alt="Gume with a project open: a sunset over dunes in the preview, with a title and a caption, and below it a timeline with captions, text, video and music." width="1440" height="858" fetchpriority="high"></div></div>
+
+<section class="section"><div class="wrap">
+<h2>Take out every silence at once</h2>
+<p>Gume listens to the speech, finds the pauses and takes them out of every track together, so nothing slips out of place. Try it on this narration, in Portuguese:</p>
+<div class="try cut" id="try" data-before="Cut the pauses" data-after="Bring them back" data-t0="16.5 s" data-t1="11.9 s" data-n0="3 pauses in the speech" data-n1="4.6 s shorter">
+<div class="try-head"><div class="time" aria-live="polite"><b>16.5 s</b><span>3 pauses in the speech</span></div><button class="btn cut" type="button">Cut the pauses</button></div>
+<div class="lane" aria-hidden="true"><i class="say" style="--s:2.98"><b style="--h:62"></b><b style="--h:41"></b><b style="--h:79"></b><b style="--h:53"></b><b style="--h:46"></b><b style="--h:43"></b><b style="--h:73"></b><b style="--h:78"></b><b style="--h:55"></b><b style="--h:45"></b><b style="--h:64"></b><b style="--h:55"></b><b style="--h:40"></b><b style="--h:6"></b><b style="--h:64"></b><b style="--h:83"></b><b style="--h:43"></b><b style="--h:40"></b><b style="--h:58"></b><b style="--h:6"></b><b style="--h:67"></b><b style="--h:82"></b><b style="--h:73"></b><b style="--h:21"></b><b style="--h:63"></b><b style="--h:67"></b><b style="--h:24"></b></i><i class="gap" style="--s:1.82"></i><i class="say" style="--s:1.82"><b style="--h:63"></b><b style="--h:62"></b><b style="--h:74"></b><b style="--h:72"></b><b style="--h:65"></b><b style="--h:88"></b><b style="--h:70"></b><b style="--h:65"></b><b style="--h:27"></b><b style="--h:53"></b><b style="--h:53"></b><b style="--h:58"></b><b style="--h:18"></b><b style="--h:62"></b><b style="--h:69"></b><b style="--h:40"></b></i><i class="gap" style="--s:2.08"></i><i class="say" style="--s:3.00"><b style="--h:61"></b><b style="--h:51"></b><b style="--h:65"></b><b style="--h:64"></b><b style="--h:45"></b><b style="--h:57"></b><b style="--h:28"></b><b style="--h:6"></b><b style="--h:36"></b><b style="--h:60"></b><b style="--h:43"></b><b style="--h:54"></b><b style="--h:44"></b><b style="--h:59"></b><b style="--h:59"></b><b style="--h:46"></b><b style="--h:69"></b><b style="--h:56"></b><b style="--h:33"></b><b style="--h:64"></b><b style="--h:22"></b><b style="--h:62"></b><b style="--h:67"></b><b style="--h:54"></b><b style="--h:70"></b><b style="--h:58"></b><b style="--h:50"></b></i><i class="gap" style="--s:1.78"></i><i class="say" style="--s:2.98"><b style="--h:66"></b><b style="--h:58"></b><b style="--h:85"></b><b style="--h:74"></b><b style="--h:66"></b><b style="--h:12"></b><b style="--h:69"></b><b style="--h:6"></b><b style="--h:47"></b><b style="--h:80"></b><b style="--h:21"></b><b style="--h:57"></b><b style="--h:65"></b><b style="--h:23"></b><b style="--h:56"></b><b style="--h:57"></b><b style="--h:61"></b><b style="--h:21"></b><b style="--h:66"></b><b style="--h:25"></b><b style="--h:58"></b><b style="--h:60"></b><b style="--h:77"></b><b style="--h:69"></b><b style="--h:55"></b><b style="--h:6"></b><b style="--h:6"></b></i><i class="rest" style="--s:4.6"></i></div>
+<div class="said" lang="pt-BR"><span style="--s:2.98">A gente saiu cedo, antes do sol nascer.</span><span class=gap style="--s:1.82"></span><span style="--s:1.82">A areia ainda estava fria.</span><span class=gap style="--s:2.08"></span><span style="--s:3.00">Lá do alto, dava para ver a costa inteira.</span><span class=gap style="--s:1.78"></span><span style="--s:2.98">E de noite, o céu ficou só para nós.</span><span class="rest" style="--s:4.6"></span></div>
+</div>
+</div></section>
+
+<section class="section"><div class="wrap">
+<h2>From the first cut to the finished file</h2>
+<div class="show">
+<div><h3>Captions that write themselves</h3><p>Gume listens to the video on your computer and writes the captions, in 30 languages. Pick a ready-made look, highlight the spoken word and restyle many at once.</p></div>
+<div class="frame cut"><img src="pictures/styles.webp" alt="The captions tab with its ready-made looks." loading="lazy" width="1074" height="516"></div>
+</div>
+<div class="show flip">
+<div><h3>Effects you see before you use them</h3><p>There are 13 effects and 21 filters, previewed on your own video. There are also masks, color controls and a cutout that clears what is behind people, with no green screen.</p></div>
+<div class="frame cut"><img src="pictures/cutout.webp" alt="The gallery of effects in Gume." loading="lazy" width="1074" height="516"></div>
+</div>
+<div class="show">
+<div><h3>Upright for Reels, TikTok and Shorts</h3><p>Change the shape with one click, and choose whether each clip fits whole or fills the frame. Also in 16:9, 1:1, 4:5 and 4:3.</p></div>
+<div class="frame cut"><img src="pictures/vertical.webp" alt="A 9:16 project in Gume." loading="lazy" width="1012" height="516"></div>
+</div>
+<div class="show flip">
+<div><h3>Ask an AI assistant</h3><p>Connect Claude, ChatGPT or another assistant on your computer and ask: “cut the pauses, add captions and make it vertical”. It is off until you turn it on, and one click undoes the whole request.</p></div>
+<div class="frame cut"><img src="pictures/assistant.webp" alt="The window that connects an assistant to Gume." loading="lazy" width="504" height="648"></div>
+</div>
+<ul class="more"><li><strong>As many tracks as you need</strong>Videos, photos, text, music and narration, each on its own track.</li><li><strong>Speed from 0.25× to 4×</strong>The voice keeps its pitch, or only the picture speeds up.</li><li><strong>Motion</strong>Keyframes, animations, reverse and freeze frames.</li><li><strong>11 transitions</strong>Dissolve, slide, zoom, circle and more.</li><li><strong>Cleaner sound</strong>Less noise, even loudness, an equalizer and voice effects.</li><li><strong>Music that steps back</strong>It gets quieter when someone speaks, and comes back after.</li><li><strong>Voice-over</strong>Narrate while you watch.</li><li><strong>.srt captions</strong>Import the ones you have, export the ones you make.</li><li><strong>MP4, GIF, sound or a picture</strong>Up to 4K, with the expected size before you export.</li></ul>
+<p><a href="docs/en.html">See everything in the documentation</a></p>
+</div></section>
+
+<section class="section"><div class="wrap net">
+<div><h2>Your videos stay on your device</h2><p>Editing, captions and export happen on your computer or phone. Gume has no server, no ads and no usage statistics.</p><p><a href="privacidade.html#en">Read the privacy page</a></p></div>
+<ul><li><strong>When it opens</strong><br>The desktop app asks GitHub whether there is a new version.</li><li><strong>When you ask</strong><br>It downloads the model that writes captions, or the one that cuts backgrounds out in finer detail.</li><li><strong>If you connect an assistant</strong><br>File names, times and caption text go to the company behind it. Video and sound do not.</li></ul>
+</div></section>
+
+<section class="section" id="download"><div class="wrap">
+<h2>Download and start</h2>
+<p>The desktop app is in English. The Android app is in English and Portuguese. <a href="https://github.com/gume-app/gume/releases">What’s new</a></p>
+<ul class="files">
+<li class="cut" data-os="windows"><strong>Windows</strong><span class="meta">Windows 10 or 11, 64-bit</span><span class="links"><a class="main" href="https://github.com/gume-app/gume/releases">Installer</a><a class="alt" href="https://github.com/gume-app/gume/releases">Portable (.zip)</a></span></li>
+<li class="cut" data-os="macos"><strong>macOS</strong><span class="meta">macOS 11 or newer, Apple and Intel</span><span class="links"><a class="main" href="https://github.com/gume-app/gume/releases">Download .dmg</a><a class="alt" href="https://github.com/gume-app/gume/releases">Just the app (.zip)</a></span></li>
+<li class="cut" data-os="linux"><strong>Linux</strong><span class="meta">64-bit, glibc 2.35 or newer, Vulkan</span><span class="links"><a class="main" href="https://github.com/gume-app/gume/releases">Download .tar.gz</a></span></li>
+<li class="cut" data-os="android"><strong>Android</strong><span class="meta">Preview, for Android 10 or newer</span><span class="links"><a class="main" href="https://github.com/gume-app/gume/releases">Download .apk</a></span></li>
+</ul>
+<div class="first"><h3>The first time you open it</h3><p style="margin:10px 0 18px">The installers are not signed by Apple or Microsoft yet, so your system may show a warning.</p>
+<details data-for="windows"><summary>Windows</summary><p>In the SmartScreen warning, choose “More info”, then “Run anyway”. No administrator password needed.</p></details><details data-for="macos"><summary>macOS</summary><p>Open the .dmg and drag Gume onto Applications. If macOS blocks it, run this in Terminal: <code>xattr -cr /Applications/Gume.app</code></p></details><details data-for="linux"><summary>Linux</summary><p>Unpack it and run <code>./install.sh</code> inside the folder. It adds Gume to the menu, for your user only.</p></details><details data-for="android"><summary>Android</summary><p>Your phone asks for permission to install from outside the Play Store. This is a preview: to change versions you have to uninstall the old one, which deletes the projects in the app.</p></details></div>
+</div></section>
+</main>
+<footer><div class="wrap">
+<nav><a href="docs/en.html">Documentation</a><a href="https://github.com/gume-app/gume">Source on GitHub</a><a href="https://github.com/gume-app/gume/issues">Report a problem</a><a href="privacidade.html#en">Privacy</a></nav>
+<p>Gume is open source, under the MIT license. It is an independent project that started from the code of <a href="https://github.com/OpenCut-app/OpenCut">OpenCut-app/OpenCut</a>, and is not affiliated with it.</p>
+<p><a href="inter-license.txt">Type: Inter</a></p>
+</div></footer>
+</body>
+</html>

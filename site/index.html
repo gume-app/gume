@@ -3,92 +3,88 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gume Desktop: editor de vídeo livre para Windows, macOS e Linux</title>
-<meta name="description" content="Baixe o Gume Desktop: timeline com várias faixas, legendas automáticas no seu computador, cor, chroma key e exportação até 4K. Grátis e de código aberto.">
-<meta property="og:title" content="Gume Desktop">
-<meta property="og:description" content="Editor de vídeo livre para Windows, macOS e Linux.">
-<meta property="og:type" content="website">
-<meta name="color-scheme" content="light dark">
+<title>Gume: editor de vídeo livre para computador e Android</title>
+<meta name="description" content="Corte, legende e exporte em até 4K. Livre, sem conta e sem marca d’água, para Windows, macOS, Linux e Android.">
+<meta property="og:title" content="Gume: editor de vídeo livre para computador e Android">
+<meta property="og:description" content="Corte, legende e exporte em até 4K. Livre, sem conta e sem marca d’água, para Windows, macOS, Linux e Android.">
+<meta property="og:image" content="https://gume-app.github.io/gume/pictures/share.png">
+<meta name="theme-color" content="#ff9a3d">
+<link rel="alternate" hreflang="pt-BR" href="https://gume-app.github.io/gume/">
+<link rel="alternate" hreflang="en" href="https://gume-app.github.io/gume/en.html">
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#baixar" data-t="skip">Ir para os downloads</a>
-<header class="top wrap">
-  <a class="brand" href="./"><img src="icon.png" width="28" height="28" alt="">Gume Desktop</a>
-  <nav>
-    <a href="https://github.com/gume-app/gume" data-t="source">Código no GitHub</a>
-    <button type="button" id="lang" lang="en">English</button>
-  </nav>
+<a class="skip" href="#download">Ir para os downloads</a>
+<header class="wrap top">
+<a class="brand" href="./"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M404 194 317 107H194l-87 87v123l87 87h123l87-87v-79H276l-58 58h112v34H181V181h149l37 37Z" transform="translate(-79 -79) scale(1.31)"/></svg>Gume</a>
+<nav><a href="docs/">Documentação</a><a class="gh" href="https://github.com/gume-app/gume">GitHub</a><a href="en.html" lang="en" hreflang="en" data-lang="en">English</a></nav>
 </header>
-
 <main>
-  <section class="hero wrap">
-    <h1 data-t="title">Edite seus vídeos no seu computador.</h1>
-    <p class="lead" data-t="lead">Corte, legende, ajuste a cor e exporte até em 4K. Grátis, sem conta e de código aberto.</p>
-  </section>
+<div class="wrap hero">
+<h1>Edite vídeos sem deixar marca.</h1>
+<div class="hero-foot">
+<p class="lead">Gume é um editor de vídeo livre para Windows, macOS, Linux e Android. Sem conta, sem marca d’água, e seus arquivos ficam com você.</p>
+<div class="get"><a class="btn cut" id="get" href="#download">Baixar o Gume</a><small id="version"></small></div>
+</div>
+</div>
+<div class="wrap"><div class="stage cut"><img src="pictures/editor.webp" alt="O Gume com um projeto aberto: um pôr do sol nas dunas na tela, com título e legenda, e embaixo a linha do tempo com legendas, texto, vídeo e música." width="1440" height="858" fetchpriority="high"></div></div>
 
-  <section class="wrap" id="baixar" aria-labelledby="dl">
-    <div class="panel">
-      <div class="panel-head">
-        <h2 id="dl" data-t="download">Baixar</h2>
-        <p id="version" aria-live="polite"><a href="https://github.com/gume-app/gume/releases" data-t="seeAll">Ver todas as versões</a></p>
-      </div>
-      <div class="ruler" aria-hidden="true"></div>
-      <ul class="tracks">
-        <li data-os="windows">
-          <span class="track">Windows</span>
-          <a class="clip" href="https://github.com/gume-app/gume/releases"><strong data-t="winGet">Baixar para Windows</strong><span class="meta" data-t="winNeeds">Windows 10 ou 11, 64 bits</span></a>
-          <a class="alt" hidden data-t="winAlt">Versão portátil (.zip)</a>
-        </li>
-        <li data-os="macos">
-          <span class="track">macOS</span>
-          <a class="clip" href="https://github.com/gume-app/gume/releases"><strong data-t="macGet">Baixar para macOS</strong><span class="meta" data-t="macNeeds">macOS 11 ou mais novo, Apple silicon e Intel</span></a>
-          <a class="alt" hidden data-t="macAlt">Só o aplicativo (.zip)</a>
-        </li>
-        <li data-os="linux">
-          <span class="track">Linux</span>
-          <a class="clip" href="https://github.com/gume-app/gume/releases"><strong data-t="linGet">Baixar para Linux</strong><span class="meta" data-t="linNeeds">64 bits, glibc 2.35 ou mais nova, Vulkan</span></a>
-        </li>
-        <li data-os="android">
-          <span class="track">Android</span>
-          <a class="clip" href="https://github.com/gume-app/gume/releases"><strong data-t="andGet">Baixar a prévia para Android</strong><span class="meta" data-t="andNeeds">Android 10 ou mais novo, ainda em teste</span></a>
-        </li>
-      </ul>
-    </div>
-  </section>
+<section class="section"><div class="wrap">
+<h2>Tire os silêncios de uma vez</h2>
+<p>O Gume escuta a fala, acha as pausas e as tira de todas as faixas juntas, para nada sair do lugar. Teste nesta narração:</p>
+<div class="try cut" id="try" data-before="Cortar as pausas" data-after="Voltar as pausas" data-t0="16,5 s" data-t1="11,9 s" data-n0="3 pausas na fala" data-n1="4,6 s a menos">
+<div class="try-head"><div class="time" aria-live="polite"><b>16,5 s</b><span>3 pausas na fala</span></div><button class="btn cut" type="button">Cortar as pausas</button></div>
+<div class="lane" aria-hidden="true"><i class="say" style="--s:2.98"><b style="--h:62"></b><b style="--h:41"></b><b style="--h:79"></b><b style="--h:53"></b><b style="--h:46"></b><b style="--h:43"></b><b style="--h:73"></b><b style="--h:78"></b><b style="--h:55"></b><b style="--h:45"></b><b style="--h:64"></b><b style="--h:55"></b><b style="--h:40"></b><b style="--h:6"></b><b style="--h:64"></b><b style="--h:83"></b><b style="--h:43"></b><b style="--h:40"></b><b style="--h:58"></b><b style="--h:6"></b><b style="--h:67"></b><b style="--h:82"></b><b style="--h:73"></b><b style="--h:21"></b><b style="--h:63"></b><b style="--h:67"></b><b style="--h:24"></b></i><i class="gap" style="--s:1.82"></i><i class="say" style="--s:1.82"><b style="--h:63"></b><b style="--h:62"></b><b style="--h:74"></b><b style="--h:72"></b><b style="--h:65"></b><b style="--h:88"></b><b style="--h:70"></b><b style="--h:65"></b><b style="--h:27"></b><b style="--h:53"></b><b style="--h:53"></b><b style="--h:58"></b><b style="--h:18"></b><b style="--h:62"></b><b style="--h:69"></b><b style="--h:40"></b></i><i class="gap" style="--s:2.08"></i><i class="say" style="--s:3.00"><b style="--h:61"></b><b style="--h:51"></b><b style="--h:65"></b><b style="--h:64"></b><b style="--h:45"></b><b style="--h:57"></b><b style="--h:28"></b><b style="--h:6"></b><b style="--h:36"></b><b style="--h:60"></b><b style="--h:43"></b><b style="--h:54"></b><b style="--h:44"></b><b style="--h:59"></b><b style="--h:59"></b><b style="--h:46"></b><b style="--h:69"></b><b style="--h:56"></b><b style="--h:33"></b><b style="--h:64"></b><b style="--h:22"></b><b style="--h:62"></b><b style="--h:67"></b><b style="--h:54"></b><b style="--h:70"></b><b style="--h:58"></b><b style="--h:50"></b></i><i class="gap" style="--s:1.78"></i><i class="say" style="--s:2.98"><b style="--h:66"></b><b style="--h:58"></b><b style="--h:85"></b><b style="--h:74"></b><b style="--h:66"></b><b style="--h:12"></b><b style="--h:69"></b><b style="--h:6"></b><b style="--h:47"></b><b style="--h:80"></b><b style="--h:21"></b><b style="--h:57"></b><b style="--h:65"></b><b style="--h:23"></b><b style="--h:56"></b><b style="--h:57"></b><b style="--h:61"></b><b style="--h:21"></b><b style="--h:66"></b><b style="--h:25"></b><b style="--h:58"></b><b style="--h:60"></b><b style="--h:77"></b><b style="--h:69"></b><b style="--h:55"></b><b style="--h:6"></b><b style="--h:6"></b></i><i class="rest" style="--s:4.6"></i></div>
+<div class="said" lang="pt-BR"><span style="--s:2.98">A gente saiu cedo, antes do sol nascer.</span><span class=gap style="--s:1.82"></span><span style="--s:1.82">A areia ainda estava fria.</span><span class=gap style="--s:2.08"></span><span style="--s:3.00">Lá do alto, dava para ver a costa inteira.</span><span class=gap style="--s:1.78"></span><span style="--s:2.98">E de noite, o céu ficou só para nós.</span><span class="rest" style="--s:4.6"></span></div>
+</div>
+</div></section>
 
-  <figure class="shot wrap">
-    <img src="app.webp" width="1590" height="918" alt="O Gume Desktop com um projeto aberto: prévia de uma serra ao pôr do sol, painel de ajustes e a timeline com vídeo, música, título e legendas." data-t-alt="shotAlt">
-  </figure>
+<section class="section"><div class="wrap">
+<h2>Do primeiro corte ao arquivo pronto</h2>
+<div class="show">
+<div><h3>Legendas que se escrevem sozinhas</h3><p>O Gume ouve o vídeo no seu computador e escreve as legendas, em 30 idiomas. Escolha um visual pronto, destaque a palavra falada e mude o estilo de várias de uma vez.</p></div>
+<div class="frame cut"><img src="pictures/styles.webp" alt="A aba de legendas com os estilos prontos." loading="lazy" width="1074" height="516"></div>
+</div>
+<div class="show flip">
+<div><h3>Efeitos que você vê antes de usar</h3><p>São 13 efeitos e 21 filtros, com a prévia feita no seu próprio vídeo. Há também máscaras, ajustes de cor e um recorte que tira o fundo atrás das pessoas, sem tela verde.</p></div>
+<div class="frame cut"><img src="pictures/cutout.webp" alt="A galeria de efeitos do Gume." loading="lazy" width="1074" height="516"></div>
+</div>
+<div class="show">
+<div><h3>Na vertical para Reels, TikTok e Shorts</h3><p>Mude o formato com um clique e escolha se cada clipe cabe inteiro ou preenche a tela. Também em 16:9, 1:1, 4:5 e 4:3.</p></div>
+<div class="frame cut"><img src="pictures/vertical.webp" alt="Um projeto em 9:16 no Gume." loading="lazy" width="1012" height="516"></div>
+</div>
+<div class="show flip">
+<div><h3>Peça a um assistente de IA</h3><p>Conecte o Claude, o ChatGPT ou outro assistente do seu computador e peça: “corte as pausas, legende e deixe na vertical”. Fica desligado até você ligar, e um clique desfaz o pedido inteiro.</p></div>
+<div class="frame cut"><img src="pictures/assistant.webp" alt="A janela que conecta um assistente ao Gume." loading="lazy" width="504" height="648"></div>
+</div>
+<ul class="more"><li><strong>Faixas à vontade</strong>Vídeos, fotos, textos, músicas e narração, cada um na sua faixa.</li><li><strong>Velocidade de 0,25× a 4×</strong>A voz mantém o tom, ou só a imagem acelera.</li><li><strong>Movimento</strong>Keyframes, animações, reverso e imagem congelada.</li><li><strong>11 transições</strong>Dissolver, deslizar, zoom, círculo e mais.</li><li><strong>Som tratado</strong>Menos ruído, volume parelho, equalizador e efeitos de voz.</li><li><strong>Música que abaixa</strong>Ela fica mais baixa quando alguém fala e volta depois.</li><li><strong>Gravação de voz</strong>Narre enquanto assiste ao vídeo.</li><li><strong>Legendas .srt</strong>Importe as que já tem e exporte as que fizer.</li><li><strong>MP4, GIF, som ou foto</strong>Até 4K, com o tamanho previsto antes de exportar.</li></ul>
+<p><a href="docs/">Ver tudo na documentação</a></p>
+</div></section>
 
-  <section class="wrap" aria-labelledby="feat">
-    <h2 id="feat" data-t="features">O que dá para fazer</h2>
-    <dl class="features">
-      <div><dt data-t="f1">Legendas automáticas</dt><dd data-t="f1d">Em 30 idiomas, de uma faixa, de um clipe ou de tudo. O reconhecimento roda no seu computador; o áudio não é enviado a ninguém.</dd></div>
-      <div><dt data-t="f2">Várias faixas</dt><dd data-t="f2d">Vídeos e fotos sobrepostos, música e narração em faixas próprias. Dá para separar o áudio de um vídeo com um clique.</dd></div>
-      <div><dt data-t="f3">Cor e recorte</dt><dd data-t="f3d">21 filtros, 13 efeitos, máscaras, recorte, quadros-chave e remoção de fundo verde ou azul.</dd></div>
-      <div><dt data-t="f4">Ritmo</dt><dd data-t="f4d">Velocidade de 0,25× a 4× sem mudar o tom da voz, quadro congelado, transições e música que abaixa quando alguém fala.</dd></div>
-      <div><dt data-t="f5">Texto em lote</dt><dd data-t="f5d">16 estilos prontos, animações e destaque da palavra falada. Mude várias legendas juntas. Importa e exporta .srt.</dd></div>
-      <div><dt data-t="f6">Pronto para postar</dt><dd data-t="f6d">Formatos 16:9, 9:16, 1:1, 4:5 e 4:3, com exportação em MP4, GIF ou só o áudio, e o tamanho estimado do arquivo.</dd></div>
-    </dl>
-  </section>
+<section class="section"><div class="wrap net">
+<div><h2>Seus vídeos não saem do aparelho</h2><p>Edição, legendas e exportação acontecem no seu computador ou celular. O Gume não tem servidor, anúncios nem estatísticas de uso.</p><p><a href="privacidade.html">Ler a página de privacidade</a></p></div>
+<ul><li><strong>Ao abrir</strong><br>O programa de computador consulta o GitHub para saber se há versão nova.</li><li><strong>Quando você pede</strong><br>Ele baixa o modelo que escreve as legendas ou o que recorta o fundo com mais detalhe.</li><li><strong>Se você conectar um assistente</strong><br>Nomes de arquivos, tempos e o texto das legendas vão para a empresa dele. Vídeo e som, não.</li></ul>
+</div></section>
 
-  <section class="wrap install" aria-labelledby="inst">
-    <h2 id="inst" data-t="install">Na primeira vez que abrir</h2>
-    <p data-t="unsigned">Os instaladores ainda não têm assinatura digital, então o sistema mostra um aviso.</p>
-    <details data-for="windows"><summary>Windows</summary><p data-t="winHow">No aviso do SmartScreen, clique em “Mais informações” e depois em “Executar assim mesmo”. Não precisa de permissão de administrador.</p></details>
-    <details data-for="macos"><summary>macOS</summary><p data-t="macHow">Abra o .dmg e arraste o Gume para Aplicativos. Se o macOS bloquear, rode este comando no Terminal:</p><pre><code>xattr -cr /Applications/Gume.app</code></pre></details>
-    <details data-for="linux"><summary>Linux</summary><p data-t="linHow">Extraia o arquivo e, dentro da pasta Gume, rode o instalador. Ele coloca o aplicativo no menu, só para o seu usuário. A primeira exportação baixa o codec OpenH264, fornecido pela Cisco.</p><pre><code>./install.sh</code></pre></details>
-    <details data-for="android"><summary>Android</summary><p data-t="andHow">É uma prévia: a exportação ainda está sendo testada em alguns celulares. Para instalar uma versão nova será preciso desinstalar a anterior, o que apaga os projetos do aplicativo.</p></details>
-    <p class="note" data-t="english">A interface do aplicativo ainda está em inglês.</p>
-  </section>
+<section class="section" id="download"><div class="wrap">
+<h2>Baixe e comece</h2>
+<p>No computador, a interface está em inglês. No Android, em português e inglês. <a href="https://github.com/gume-app/gume/releases">Ver novidades</a></p>
+<ul class="files">
+<li class="cut" data-os="windows"><strong>Windows</strong><span class="meta">Windows 10 ou 11, 64 bits</span><span class="links"><a class="main" href="https://github.com/gume-app/gume/releases">Instalador</a><a class="alt" href="https://github.com/gume-app/gume/releases">Sem instalar (.zip)</a></span></li>
+<li class="cut" data-os="macos"><strong>macOS</strong><span class="meta">macOS 11 ou mais novo, Apple e Intel</span><span class="links"><a class="main" href="https://github.com/gume-app/gume/releases">Baixar .dmg</a><a class="alt" href="https://github.com/gume-app/gume/releases">Só o aplicativo (.zip)</a></span></li>
+<li class="cut" data-os="linux"><strong>Linux</strong><span class="meta">64 bits, glibc 2.35 ou mais nova, Vulkan</span><span class="links"><a class="main" href="https://github.com/gume-app/gume/releases">Baixar .tar.gz</a></span></li>
+<li class="cut" data-os="android"><strong>Android</strong><span class="meta">Prévia, para Android 10 ou mais novo</span><span class="links"><a class="main" href="https://github.com/gume-app/gume/releases">Baixar .apk</a></span></li>
+</ul>
+<div class="first"><h3>Na primeira vez que abrir</h3><p style="margin:10px 0 18px">Os instaladores ainda não têm assinatura da Apple nem da Microsoft, então o sistema pode mostrar um aviso.</p>
+<details data-for="windows"><summary>Windows</summary><p>No aviso do SmartScreen, clique em “Mais informações” e depois em “Executar assim mesmo”. Não precisa de senha de administrador.</p></details><details data-for="macos"><summary>macOS</summary><p>Abra o .dmg e arraste o Gume para Aplicativos. Se o macOS bloquear, rode no Terminal: <code>xattr -cr /Applications/Gume.app</code></p></details><details data-for="linux"><summary>Linux</summary><p>Descompacte e rode <code>./install.sh</code> dentro da pasta. Ele põe o Gume no menu só para o seu usuário.</p></details><details data-for="android"><summary>Android</summary><p>O sistema pede permissão para instalar fora da Play Store. É uma prévia: para trocar de versão é preciso desinstalar a anterior, e isso apaga os projetos do aplicativo.</p></details></div>
+</div></section>
 </main>
-
-<footer class="wrap">
-  <p data-t="fork">Projeto independente, que começou a partir do código do <a href="https://github.com/OpenCut-app/OpenCut">OpenCut-app/OpenCut</a>. Não é ligado a ele.</p>
-  <p><a href="https://github.com/gume-app/gume/blob/main/LICENSE" data-t="license">Licença MIT</a> · <a href="https://github.com/gume-app/gume/issues" data-t="issues">Relatar um problema</a> · <a href="privacidade.html" data-t="privacy">Privacidade</a></p>
-</footer>
-<script src="site.js"></script>
+<footer><div class="wrap">
+<nav><a href="docs/">Documentação</a><a href="https://github.com/gume-app/gume">Código no GitHub</a><a href="https://github.com/gume-app/gume/issues">Relatar um problema</a><a href="privacidade.html">Privacidade</a></nav>
+<p>Gume é livre, com licença MIT. É um projeto independente que começou do código de <a href="https://github.com/OpenCut-app/OpenCut">OpenCut-app/OpenCut</a>, sem ligação com ele.</p>
+<p><a href="inter-license.txt">Letras: Inter</a></p>
+</div></footer>
 </body>
 </html>
