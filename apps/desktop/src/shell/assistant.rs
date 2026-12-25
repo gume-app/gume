@@ -110,7 +110,11 @@ impl Shell {
                             .items_center()
                             .justify_between()
                             .gap_4()
-                            .child(small("Recipes teach an assistant whole jobs, like an upright video with captions.".into()))
+                            .child(
+                                small("Recipes teach an assistant whole jobs, like an upright video with captions.".into())
+                                    .flex_1()
+                                    .min_w_0(),
+                            )
                             .child(
                                 Button::new("save-recipes", "Save the recipes")
                                     .size(ButtonSize::Small)
