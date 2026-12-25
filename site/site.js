@@ -39,6 +39,7 @@ if (mine) {
   row.parentElement.prepend(row);
   document.querySelector(`[data-for=${mine}]`).open = true;
   get.textContent = `${english ? "Download for" : "Baixar para"} ${NAMES[mine]}`;
+  document.getElementById("store").hidden = mine !== "windows";
 }
 
 const number = (tag) => tag.replace("desktop-v", "").split(".").map(Number);
