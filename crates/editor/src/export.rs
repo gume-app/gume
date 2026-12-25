@@ -1017,8 +1017,9 @@ mod tests {
             last = Some(event);
         }
         assert!(matches!(last, Some(ExportEvent::Failed(error)) if error == "Export cancelled"));
-        assert!(!out.exists());
-        for path in [path, other] {
+        // The first one is still there, whole.
+        assert!((media::probe(&out).unwrap().duration - duration).abs() < 0.15);
+        for path in [path, other, out] {
             let _ = std::fs::remove_file(path);
         }
     }

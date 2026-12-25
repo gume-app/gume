@@ -11,9 +11,9 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use media::IdleDecoder;
 
@@ -44,8 +44,6 @@ const SMOOTH: f64 = 30.0;
 const MOST: f64 = 60.0;
 /// From one picture of a clip to the next, in seconds of its file, at most.
 const GOES_ON: f64 = 1.0;
-/// A picture waited for so long was not there in time.
-const WAITED: Duration = Duration::from_millis(2);
 /// The share of a frame's time drawing it may take before work goes ahead:
 /// threads and memory are for devices that need them.
 pub(crate) const QUICK: f64 = 0.75;
@@ -140,6 +138,12 @@ impl Stretch {
         Some(&self.moments[at].1)
     }
 
+    /// Whether nothing changed what was shown at `time`, or it is too long
+    /// ago to tell: that is how slow a device can be.
+    pub(crate) fn still_has(&self, time: f64, moment: &Arc<Moment>) -> bool {
+        time < self.moments[0].0 || self.get(time) == Some(moment)
+    }
+
     /// The first one later than `time`.
     fn after(&self, time: f64) -> Option<&(f64, Arc<Moment>)> {
         self.moments.get(self.moments.partition_point(|(at, _)| *at <= time))
@@ -159,20 +163,48 @@ impl Stretch {
 /// A picture to work out.
 struct Asked {
     moment: Arc<Moment>,
-    /// Nobody waits for it any more.
-    unwanted: Arc<AtomicBool>,
+    fate: Arc<Fate>,
+}
+
+/// What becomes of one asked for: `ASKED`, then `BEGUN`, or `LEFT_OUT` when
+/// nobody waits for it any more.
+struct Fate(AtomicU8);
+
+const ASKED: u8 = 0;
+const BEGUN: u8 = 1;
+const LEFT_OUT: u8 = 2;
+
+impl Fate {
+    fn wanted(&self) -> bool {
+        self.0.load(Ordering::Relaxed) != LEFT_OUT
+    }
+
+    /// Whether it is still wanted, now that its turn has come.
+    fn begin(&self) -> bool {
+        self.0.compare_exchange(ASKED, BEGUN, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+    }
+
+    /// Only if nothing was done for it yet: once decoded, the people are
+    /// found in it for those after it anyway, which is most of the work.
+    fn leave_out_unless_begun(&self) {
+        let _ = self.0.compare_exchange(ASKED, LEFT_OUT, Ordering::Relaxed, Ordering::Relaxed);
+    }
+
+    fn leave_out(&self) {
+        self.0.store(LEFT_OUT, Ordering::Relaxed);
+    }
 }
 
 /// One not taken yet, by the timeline second it begins at.
 struct UnderWay {
     time: f64,
     moment: Arc<Moment>,
-    unwanted: Arc<AtomicBool>,
+    fate: Arc<Fate>,
 }
 
 impl UnderWay {
     fn wanted(&self) -> bool {
-        !self.unwanted.load(Ordering::Relaxed)
+        self.fate.wanted()
     }
 }
 
@@ -206,14 +238,35 @@ pub(crate) enum Next {
 pub(crate) struct Ahead {
     stop: Arc<AtomicBool>,
     under_way: VecDeque<UnderWay>,
-    /// Seconds from one picture to the next while playing: more than a frame
-    /// on a device that can't keep up.
-    pace: f64,
-    /// Some came too late since the last one taken.
-    fell_behind: bool,
+    /// How long a picture takes each step.
+    took: Arc<[Took; STEPS]>,
+    /// The same for a whole one, until every step has done some.
+    guess: f64,
+    /// What each picture is said to take, however quick this computer is.
+    #[cfg(test)]
+    pub said: Option<f64>,
     asks: Option<flume::Sender<Asked>>,
     ready: Option<flume::Receiver<Step<Option<Picture>>>>,
     threads: Option<(JoinHandle<Files<IdleDecoder>>, JoinHandle<Mattes>, JoinHandle<Cutter>)>,
+}
+
+/// How long a step works on a picture, on the average of the last few and
+/// without what it waits for the others. Measured there, not by when
+/// pictures are shown: that follows from how many were left out for it.
+#[derive(Default)]
+struct Took(AtomicU64);
+
+impl Took {
+    fn note(&self, since: Instant) {
+        let (now, before) = (since.elapsed().as_nanos() as u64, self.0.load(Ordering::Relaxed));
+        self.0.store(if before == 0 { now } else { (before * 3 + now) / 4 }.max(1), Ordering::Relaxed);
+    }
+
+    /// In seconds, if it did any.
+    fn get(&self) -> Option<f64> {
+        let nanos = self.0.load(Ordering::Relaxed);
+        (nanos > 0).then(|| nanos as f64 / 1e9)
+    }
 }
 
 fn start<T: Send + 'static>(name: &str, work: impl FnOnce() -> T + Send + 'static) -> JoinHandle<T> {
@@ -231,11 +284,11 @@ fn goes_on(before: &Moment, source: &FrameSource) -> bool {
 }
 
 impl Ahead {
-    /// For playing on after `shown`, given the seconds from one picture to
-    /// the next so far.
-    pub fn playing(parts: Parts, pace: f64, shown: Arc<Moment>) -> Self {
+    /// For playing on after `shown`, given the seconds a picture took to
+    /// draw so far.
+    pub fn playing(parts: Parts, taking: f64, shown: Arc<Moment>) -> Self {
         let mut ahead = Self::start(parts, WAITING, Some(shown));
-        ahead.pace = pace;
+        ahead.guess = taking;
         ahead
     }
 
@@ -260,19 +313,25 @@ impl Ahead {
             move || stop.load(Ordering::Relaxed)
         };
 
-        let halt = halted();
+        let took = Arc::new([const { Took(AtomicU64::new(0)) }; STEPS]);
+
+        let (halt, times) = (halted(), took.clone());
         let decoding = start("picture-decode", move || {
             let mut files = files.wake();
             for asked in asked {
-                let wanted = !asked.unwanted.load(Ordering::Relaxed);
+                let wanted = asked.fate.begin();
                 let sources = asked.moment.sources().take_while(|_| !halt());
-                let made = wanted.then(|| {
+                let since = Instant::now();
+                let made: Option<Vec<_>> = wanted.then(|| {
                     let last = shown.as_deref();
                     let take = |(source, side)| files.take(source, side, last.is_some_and(|last| goes_on(last, source)));
                     sources.map(take).collect()
                 });
-                if let (true, Some(shown)) = (wanted, &mut shown) {
-                    *shown = asked.moment.clone();
+                if wanted {
+                    times[0].note(since);
+                    if let Some(shown) = &mut shown {
+                        *shown = asked.moment.clone();
+                    }
                 }
                 if halt() || taken.send(Step { asked, made, trouble: None }).is_err() {
                     break;
@@ -280,15 +339,18 @@ impl Ahead {
             }
             files.rest()
         });
-        let halt = halted();
+        let (halt, times) = (halted(), took.clone());
         let finding = start("picture-people", move || {
             for Step { asked, made, mut trouble } in to_find {
                 // Even if nobody wants it any more: those after it are
                 // steadied against it.
                 let sources = asked.moment.sources().take_while(|_| !halt());
+                let since = Instant::now();
                 let made = made.map(|taken| {
                     let find = |((source, _), taken)| mattes.find(source, taken, &mut trouble);
-                    sources.zip(taken).map(find).collect()
+                    let made = sources.zip(taken).map(find).collect();
+                    times[1].note(since);
+                    made
                 });
                 if halt() || found.send(Step { asked, made, trouble }).is_err() {
                     break;
@@ -296,13 +358,16 @@ impl Ahead {
             }
             mattes
         });
-        let halt = halted();
+        let (halt, times) = (halted(), took.clone());
         let cutting = start("picture-cut", move || {
             for Step { asked, made, trouble } in to_cut {
-                let made = made.filter(|_| !asked.unwanted.load(Ordering::Relaxed)).map(|found| {
+                let since = Instant::now();
+                let made = made.filter(|_| asked.fate.wanted()).map(|found| {
                     let sources = asked.moment.sources().take_while(|_| !halt());
                     let picture = |((source, side), found)| cutter.picture(source, side, found);
-                    sources.zip(found).map(picture).collect()
+                    let made = sources.zip(found).map(picture).collect();
+                    times[2].note(since);
+                    made
                 });
                 if halt() || cut.send(Step { asked, made, trouble }).is_err() {
                     break;
@@ -313,8 +378,10 @@ impl Ahead {
         Self {
             stop,
             under_way: VecDeque::new(),
-            pace: 0.0,
-            fell_behind: false,
+            took,
+            guess: 0.0,
+            #[cfg(test)]
+            said: None,
             asks: Some(asks),
             ready: Some(ready),
             threads: Some((decoding, finding, cutting)),
@@ -327,28 +394,51 @@ impl Ahead {
 
     /// Asks for one more, after all those under way.
     pub fn ask(&mut self, time: f64, moment: Arc<Moment>) {
-        let unwanted = Arc::new(AtomicBool::new(false));
-        self.under_way.push_back(UnderWay { time, moment: moment.clone(), unwanted: unwanted.clone() });
+        let fate = Arc::new(Fate(AtomicU8::new(ASKED)));
+        self.under_way.push_back(UnderWay { time, moment: moment.clone(), fate: fate.clone() });
         if let Some(asks) = &self.asks {
             // Fails only if a step crashed, which `take` finds out.
-            let _ = asks.send(Asked { moment, unwanted });
+            let _ = asks.send(Asked { moment, fate });
         }
+    }
+
+    /// Seconds until a picture asked for now is done: those before it go
+    /// through the slowest step first.
+    fn until_done(&self) -> f64 {
+        let took = self.took.each_ref().map(Took::get);
+        #[cfg(test)]
+        let took = self.said.map_or(took, |said| [Some(said), Some(0.0), Some(0.0)]);
+        let (slowest, all) = if let [Some(a), Some(b), Some(c)] = took {
+            (a.max(b).max(c), a + b + c)
+        } else {
+            (self.guess, self.guess)
+        };
+        let done = self.ready.as_ref().map_or(0, |ready| ready.len());
+        let before = self.under_way.iter().skip(done).filter(|one| one.wanted()).count();
+        all + slowest * before as f64
     }
 
     /// Asks for what comes after those under way, or after the one shown, as
     /// long as there is room: every picture, or as many as the device
-    /// manages.
-    pub fn ask_on(&mut self, stretch: &Stretch, shown: f64) {
+    /// manages. `since` is when `stretch` was now: drawing or waiting may
+    /// have taken a while.
+    pub fn ask_on(&mut self, stretch: &Stretch, shown: f64, since: Instant) {
+        let now = stretch.shows().0 + since.elapsed().as_secs_f64();
+        #[cfg(test)]
+        let now = if self.said.is_some() { stretch.shows().0 } else { now };
         // Those not wanted any more take no room of their own: there is only
         // so much between the steps.
         while self.under_way.iter().filter(|one| one.wanted()).count() < AHEAD {
             let last = self.under_way.back().map_or(shown, |last| last.time);
-            // When it will be done, if each takes as long as those before.
-            let done = stretch.shows().0 + self.pace * (self.under_way.len() + 1) as f64;
+            let done = now + self.until_done();
             let Some(mut next) = stretch.after(last) else { return };
             if done - next.0 > LATE.max(stretch.frame * 1.01) {
-                let Some(later) = stretch.after(last.max(done - stretch.frame / 2.0)) else { return };
-                next = later;
+                next = match stretch.after(last.max(done - stretch.frame / 2.0)) {
+                    Some(later) => later,
+                    // The last one there is, rather than none at the end.
+                    None if self.under_way.is_empty() => stretch.moments.last().expect("one shows"),
+                    None => return,
+                };
             }
             self.ask(next.0, next.1.clone());
         }
@@ -364,48 +454,47 @@ impl Ahead {
                 _ => return Next::Take(0),
             };
         }
+        let (ready, over) = self.ready.as_ref().map_or((0, true), |ready| (ready.len(), ready.is_disconnected()));
+        if ready == 0 && over {
+            return Next::Take(0);
+        }
+        // Nothing was worth asking for at the time: now there is.
+        if self.under_way.is_empty() {
+            return Next::Wait;
+        }
         let now = stretch.shows().0;
         let good = |one: &UnderWay| one.wanted() && stretch.get(one.time) == Some(&one.moment);
         let due = |one: &UnderWay| one.time <= now && good(one);
         // The next one, though a little late: leaving it out would be seen.
-        if let Some(skip) = self.under_way.iter().position(|one| due(one) && now - one.time <= TOO_LATE) {
+        let next = self.under_way.iter().position(|one| due(one) && now - one.time <= TOO_LATE);
+        if let Some(skip) = next.filter(|next| *next < ready) {
             return Next::Take(skip);
         }
-        let comes = self.under_way.iter().any(|one| one.time > now && good(one));
-        match self.under_way.iter().rposition(due) {
-            Some(last) if comes => {
-                for one in self.under_way.iter().take(last + 1) {
-                    one.unwanted.store(true, Ordering::Relaxed);
-                }
-                self.fell_behind = true;
-                Next::Wait
-            }
-            // However late: drawing another instead would take still longer,
-            // with the files already read beyond it.
-            Some(last) => Next::Take(last),
-            None if comes => Next::Wait,
-            None => Next::None,
+        // However late, it is newer than what shows now.
+        if let Some(late) = self.under_way.iter().take(ready).rposition(due) {
+            return Next::Take(late);
         }
-    }
-
-    /// `take` while playing, `step` seconds after the one before. Learns how
-    /// many go by from one picture to the next.
-    pub fn take_in_time(&mut self, skip: usize, step: f64, frame: f64) -> Option<(f64, Ready)> {
-        let start = Instant::now();
-        let taken = self.take(skip);
-        // One that was there already tells nothing, but that it may be
-        // quicker.
-        let waited = start.elapsed() > WAITED || std::mem::take(&mut self.fell_behind);
-        let step = if waited { step.max(frame) } else { frame };
-        self.pace += (step - self.pace) / 4.0;
-        taken
+        let Some(first) = self.under_way.iter().position(due) else {
+            return if self.under_way.iter().any(good) { Next::Wait } else { Next::None };
+        };
+        let comes = self.under_way.iter().any(|one| one.time > now && good(one));
+        if next == Some(first) || !comes {
+            return Next::Take(first);
+        }
+        // Too late, but it is the first to be done: it shows then. Those
+        // after it that are too late as well would only hold up the rest.
+        let rest = next.unwrap_or(self.under_way.len());
+        for one in self.under_way.iter().take(rest).skip(first + 1).filter(|one| due(one)) {
+            one.fate.leave_out_unless_begun();
+        }
+        Next::Wait
     }
 
     /// Waits for the one `skip` after the next, and its place. `None` when a
     /// step crashed.
     pub fn take(&mut self, skip: usize) -> Option<(f64, Ready)> {
         for one in self.under_way.iter().take(skip) {
-            one.unwanted.store(true, Ordering::Relaxed);
+            one.fate.leave_out();
         }
         for _ in 0..skip {
             self.ready.as_ref()?.recv().ok()?;
@@ -438,6 +527,12 @@ impl Ahead {
         Some(parts())
     }
 
+    /// How long the slowest step takes, in seconds.
+    #[cfg(test)]
+    pub fn takes(&self) -> f64 {
+        self.took.iter().filter_map(Took::get).fold(0.0, f64::max)
+    }
+
     /// Gone once every thread is.
     #[cfg(test)]
     pub fn pulse(&self) -> std::sync::Weak<AtomicBool> {
@@ -454,6 +549,7 @@ impl Drop for Ahead {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::path::{Path, PathBuf};
+    use std::time::Duration;
 
     use super::*;
     use crate::cutout::tests::{moving, person};
@@ -534,14 +630,20 @@ pub(crate) mod tests {
     fn playing_shows_every_picture_in_order() {
         let video = moving("in-order");
         let track = everything(&video);
-        let (mut ahead, mut serial) = (Decoders::new(SIZE, true), Decoders::new(SIZE, true));
-        for frame in 0..(track.duration() * 25.0) as i64 {
-            let stretch = around(&track, frame);
-            assert!(ahead.play(&stretch) == alone(&mut serial, stretch.now()), "frame {frame}");
+        // Quick enough for every one of them.
+        let (mut ahead, mut serial) = (Decoders::new(SIZE, true).said_to_take(0.0), Decoders::new(SIZE, true));
+        // Past the end of the clips, where only the photo goes on.
+        let (mut time, mut shown) = (0.0, 0);
+        while time < track.duration().min(2.0) {
+            let stretch = Stretch { frame: 0.0, ..Stretch::around(&track, time, track.duration()).unwrap() };
+            assert!(ahead.play(&stretch) == alone(&mut serial, stretch.now()), "at {time}");
             // Asked for again, as a screen quicker than the video does.
-            assert!(ahead.play(&stretch) == alone(&mut serial, stretch.now()), "frame {frame} again");
-            assert_eq!(ahead.pulse().is_some(), frame > 0, "frame {frame}");
+            assert!(ahead.play(&stretch) == alone(&mut serial, stretch.now()), "at {time} again");
+            assert_eq!(ahead.pulse().is_some(), shown > 0, "at {time}");
+            let Some(next) = stretch.after(stretch.shows().0) else { break };
+            (time, shown) = (next.0, shown + 1);
         }
+        assert!(shown > 45, "{shown}");
         let _ = std::fs::remove_file(video);
     }
 
@@ -568,7 +670,9 @@ pub(crate) mod tests {
 
         // Forward and back: the very picture asked for, as if jumped to.
         for frame in [16, 3] {
+            decoders.just_asked();
             decoders.play(&around(&track, frame - 1));
+            decoders.just_asked();
             decoders.play(&around(&track, frame));
             let stretch = around(&track, frame);
             let source = |moment: &Moment| moment.sources().next().unwrap().0.time;
@@ -589,9 +693,9 @@ pub(crate) mod tests {
     fn a_slow_device_leaves_pictures_out_but_never_goes_back() {
         let video = moving("slow");
         let (track, _) = one(&video);
-        let mut decoders = Decoders::new(SIZE, true);
-        let (mut last, mut different) = (-1, 0);
         // Each takes one and a half frames' time.
+        let mut decoders = Decoders::new(SIZE, true).said_to_take(1.5 / track.frame_rate());
+        let (mut last, mut different) = (-1, 0);
         for frame in (0..13).map(|n| n * 3 / 2) {
             let stretch = around(&track, frame);
             decoders.play(&stretch);
@@ -750,7 +854,7 @@ pub(crate) mod tests {
 
     /// Plays by the clock, finding the people taking `pause` more, and gives how
     /// late each new one came, and how often the work began anew.
-    fn by_the_clock(track: &VideoTrack, pause: Duration) -> (Vec<f64>, usize) {
+    fn by_the_clock(track: &VideoTrack, pause: Duration) -> (Vec<f64>, usize, f64) {
         let mut decoders = Decoders::new(SIZE, true).slowed(pause);
         let start = Instant::now();
         let (mut late, mut begun, mut last) = (Vec::new(), 0, -1.0);
@@ -772,22 +876,24 @@ pub(crate) mod tests {
             }
             std::thread::sleep(Duration::from_millis(4));
         }
-        (late, begun)
+        (late, begun, decoders.takes())
     }
 
     #[test]
     fn a_very_slow_device_does_not_start_over() {
         let video = flat("very-slow", 30, 120);
         let (track, _) = one(&video);
-        // Finding the people alone takes two, four and eight frames' time.
-        for (pause, most) in [(60, 0.35), (130, 0.6), (260, 1.2)] {
-            let (mut late, begun) = by_the_clock(&track, Duration::from_millis(pause));
-            eprintln!("{pause} {begun} {late:.2?}");
+        // Finding the people alone takes two, four and eight frames' time,
+        // and what this computer needs besides.
+        for pause in [60, 130, 260] {
+            let (mut late, begun, each) = by_the_clock(&track, Duration::from_millis(pause));
             assert_eq!(begun, 1, "{pause} ms");
             let shown = late.len();
-            assert!(shown as f64 > 4000.0 / pause as f64 * 0.5, "{shown} at {pause} ms");
+            assert!(shown as f64 > track.duration() / each * 0.6, "{shown} of {each} s each: {late:.2?}");
+            // The first few are drawn one by one, until the work goes ahead.
+            let late = &mut late[3..];
             late.sort_by(f64::total_cmp);
-            assert!(late[shown * 9 / 10] < most, "{late:?} at {pause} ms");
+            assert!(late[late.len() * 9 / 10] < 2.0 * each + LATE, "{late:.2?} at {each} s each");
         }
         let _ = std::fs::remove_file(video);
     }

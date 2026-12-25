@@ -35,6 +35,8 @@ pub struct Decoders {
     taking: Duration,
     /// Why a background could not be removed, until someone asks.
     trouble: Option<String>,
+    #[cfg(test)]
+    said: Option<f64>,
 }
 
 struct Played {
@@ -42,9 +44,6 @@ struct Played {
     time: f64,
     moment: Arc<Moment>,
     canvas: Vec<u8>,
-    /// What was to be shown when it came: a little later, if there was no
-    /// time.
-    came: f64,
     /// What was to be shown when `play` was last asked, and when that was.
     asked: (f64, Instant),
 }
@@ -122,7 +121,17 @@ impl Parts {
 impl Decoders {
     pub fn new(size: (u32, u32), upscale: bool) -> Self {
         let parts = Some(Parts::new(size, upscale, Mattes::new(false)));
-        Self { size, upscale, parts, ahead: None, played: None, taking: Duration::ZERO, trouble: None }
+        Self {
+            size,
+            upscale,
+            parts,
+            ahead: None,
+            played: None,
+            taking: Duration::ZERO,
+            trouble: None,
+            #[cfg(test)]
+            said: None,
+        }
     }
 
     /// Removes backgrounds with the quality each clip asks for, for
@@ -208,54 +217,59 @@ impl Decoders {
     pub fn play(&mut self, stretch: &Stretch) -> &[u8] {
         let now = stretch.shows().0;
         let asked = (now, Instant::now());
-        let before = self.played.as_ref().map(|played| (played.time, played.came));
+        let before = self.played.as_ref().map(|played| played.time);
         let plays_on = self.played.as_mut().is_some_and(|played| {
             let (at, when) = std::mem::replace(&mut played.asked, asked);
             // A device that was busy asks for a later moment, but no later
             // than the time that went by.
             let went_by = when.elapsed().as_secs_f64();
             (0.0..=JUMP.max(went_by * 1.5)).contains(&(now - at))
-                && stretch.get(played.time) == Some(&played.moment)
+                && stretch.still_has(played.time, &played.moment)
         });
         let before = before.filter(|_| plays_on);
         let next = match (&mut self.ahead, before) {
-            (_, Some((time, _))) if time == now => Next::Wait,
+            (_, Some(time)) if time == now => Next::Wait,
             (Some(ahead), Some(_)) => ahead.next(stretch),
             _ => Next::None,
         };
         match (next, before) {
-            (Next::Wait, Some((time, _))) => {
+            (Next::Wait, Some(time)) => {
                 if let Some(ahead) = &mut self.ahead {
-                    ahead.ask_on(stretch, time);
+                    ahead.ask_on(stretch, time, asked.1);
                 }
             }
-            (Next::Take(skip), Some((_, came))) => self.play_ahead(stretch, skip, now - came, asked),
+            (Next::Take(skip), Some(_)) => self.play_ahead(stretch, skip, asked),
             _ => {
                 let moment = stretch.shows().1.clone();
                 let canvas = self.draw(&moment.plan, &moment.overlays);
+                let took = asked.1.elapsed();
                 // On the average: some pictures take no time, and at first
                 // the processor may still be slow from doing nothing.
-                self.taking = if plays_on { (self.taking * 7 + asked.1.elapsed()) / 8 } else { Duration::ZERO };
+                self.taking = if plays_on { (self.taking * 7 + took) / 8 } else { Duration::ZERO };
                 let slow = self.taking.as_secs_f64() >= stretch.frame * QUICK;
-                self.played = Some(Played { time: now, moment: moment.clone(), canvas, came: now, asked });
+                self.played = Some(Played { time: now, moment: moment.clone(), canvas, asked });
                 // Not after a jump or an edit: more may follow, and all that
                 // was begun would be for nothing. Nor on a quick device.
-                if let Some((_, came)) = before.filter(|_| slow) {
+                if before.is_some() && slow {
                     self.parts().files.keep_past(AHEAD + 1);
                     let parts = self.parts.take().expect("just there");
-                    self.ahead.insert(Ahead::playing(parts, now - came, moment)).ask_on(stretch, now);
+                    let ahead = self.ahead.insert(Ahead::playing(parts, took.max(self.taking).as_secs_f64(), moment));
+                    #[cfg(test)]
+                    {
+                        ahead.said = self.said;
+                    }
+                    ahead.ask_on(stretch, now, asked.1);
                 }
             }
         }
         &self.played.as_ref().expect("just drawn, or before").canvas
     }
 
-    /// Shows the one `skip` after the next of those under way, `step`
-    /// seconds after the one before.
-    fn play_ahead(&mut self, stretch: &Stretch, skip: usize, step: f64, asked: (f64, Instant)) {
+    /// Shows the one `skip` after the next of those under way.
+    fn play_ahead(&mut self, stretch: &Stretch, skip: usize, asked: (f64, Instant)) {
         // The one before it isn't needed any more, and is as large.
         self.played = None;
-        let taken = self.ahead.as_mut().and_then(|ahead| ahead.take_in_time(skip, step, stretch.frame));
+        let taken = self.ahead.as_mut().and_then(|ahead| ahead.take(skip));
         let Some((time, ready)) = taken else {
             // A step crashed: this passes it on.
             self.parts();
@@ -265,9 +279,9 @@ impl Decoders {
         let mut pictures = ready.pictures.into_iter();
         let Moment { plan, overlays } = &*ready.moment;
         let canvas = composed(self.size, plan, overlays, |_, _| pictures.next().flatten());
-        self.played = Some(Played { time, moment: ready.moment, canvas, came: asked.0, asked });
+        self.played = Some(Played { time, moment: ready.moment, canvas, asked });
         if let Some(ahead) = &mut self.ahead {
-            ahead.ask_on(stretch, time);
+            ahead.ask_on(stretch, time, asked.1);
         }
     }
 
@@ -309,6 +323,27 @@ impl Decoders {
     pub(crate) fn slowed(mut self, pause: Duration) -> Self {
         self.parts().mattes.pause = pause;
         self
+    }
+
+    /// Leaves out as many pictures as if each took so many seconds.
+    #[cfg(test)]
+    pub(crate) fn said_to_take(mut self, seconds: f64) -> Self {
+        self.said = Some(seconds);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn takes(&self) -> f64 {
+        self.ahead.as_ref().map_or(0.0, Ahead::takes)
+    }
+
+    /// As if the last picture was asked for right now, however long this
+    /// computer took: what comes next is a jump if it is far.
+    #[cfg(test)]
+    pub(crate) fn just_asked(&mut self) {
+        if let Some(played) = &mut self.played {
+            played.asked.1 = Instant::now();
+        }
     }
 
     #[cfg(test)]
