@@ -13,13 +13,13 @@ SwiftUI, do iOS 16 em diante. No Mac, a loja recebe o app atual (`apps/desktop`)
 | 2. Telas do iPhone, com as funções do Android | Prontas |
 | 3. Deitado e iPad | Pronto |
 | 4. Mac no sandbox da loja | Pronto |
-| 5. Teste nos simuladores de iPhone e iPad | Automático, em `.github/workflows/ios.yml` |
+| 5. Teste nos simuladores de iPhone e iPad | Passou num Mac com o iOS 26.5; automático em `.github/workflows/ios.yml` |
 | 6. Textos da loja, privacidade e licenças | Prontos, nesta pasta |
 | 7. Teste num iPhone, assinatura e envio | Depois da taxa: [PASSO-A-PASSO.md](PASSO-A-PASSO.md) |
 
 ## Decisões que são suas
 
-1. **Identificador do app.** Está `io.github.gumeapp.gume`. Depois do primeiro envio não muda mais
+1. **Identificador do app.** Está `io.github.gumeapp.gume`. Sugestão: `app.gume.studio`, o mesmo do Google Play. Depois do primeiro envio não muda mais
    ([Apple](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/)). Um só serve para iPhone, iPad e Mac.
 2. **Conta de pessoa ou de empresa.** Na de pessoa, o seu nome legal aparece como vendedor na loja
    ([Apple](https://developer.apple.com/programs/enroll/)).
@@ -29,8 +29,8 @@ SwiftUI, do iOS 16 em diante. No Mac, a loja recebe o app atual (`apps/desktop`)
 4. **Publicar o código-fonte do FFmpeg** numa versão do GitHub, que a licença pede ([licencas.md](licencas.md)).
 5. **Publicar a política de privacidade** (`site/privacidade-ios.html`). Ela vai ao ar sozinha quando este trabalho entrar no `main`.
 6. **Assistente de IA no Mac.** Ficou fora da versão da loja: outro programa não alcança o app dentro do sandbox. Continua na do GitHub.
-7. **Instalar o Xcode neste Mac.** Não é preciso para testar, porque o GitHub faz isso. Para experimentar aqui: Xcode 26.6 Universal
-   (2,97 GB para baixar) e o simulador do iOS 26.5 (10,6 GB). O Xcode 27 só abre em Macs com processador da Apple.
+7. **Xcode neste Mac: feito** (26.6, com o iOS 26.5). Para compilar aqui o app inteiro falta o alvo do Rust para o simulador e o
+   código-fonte do FFmpeg, que o `build-engine.sh` baixa.
 
 ## Prazo que importa
 

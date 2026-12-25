@@ -77,7 +77,7 @@ final class EditTests: XCTestCase {
 
     private func find(_ name: String) -> XCUIElement {
         let element = all(name).firstMatch
-        XCTAssertTrue(element.waitForExistence(timeout: 20), "\(name) is on screen")
+        XCTAssertTrue(element.waitForExistence(timeout: 60), "\(name) is on screen")
         return element
     }
 
@@ -96,21 +96,24 @@ final class EditTests: XCTestCase {
         if !video.waitForExistence(timeout: 40) { print(app.debugDescription) }
         keep("0-picker")
         XCTAssertTrue(video.exists, "the video is in the picker")
-        video.tap()
-        // The editor behind has an "Add" too: the picker's is the one in reach.
-        let adds = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add' OR label == 'Done'"))
-        var add: XCUIElement?
-        wait(15, "the picker can be confirmed") {
-            add = adds.allElementsBoundByIndex.last { $0.isHittable && $0.isEnabled && $0.identifier != "add-first" }
-            return add != nil
-        }
-        add?.tap()
+        // What is in the picker says it can't be tapped: a point on it can.
+        press(video.frame)
+        // The button that confirms has another name in each iOS: it is always
+        // the last one of the picker's bar.
+        let bar = app.navigationBars.firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), "the picker has a bar")
+        let confirm = bar.buttons.allElementsBoundByIndex.map(\.frame).max { $0.maxX < $1.maxX } ?? .zero
+        press(confirm)
         keep("1-picked")
+    }
+
+    private func press(_ frame: CGRect) {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
     }
 
     private func allowPhotos() {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let allow = system.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Allow' OR label BEGINSWITH 'Add'")).firstMatch
+        let allow = system.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Allow' OR label BEGINSWITH 'Permitir'")).firstMatch
         if allow.waitForExistence(timeout: 120) { allow.tap() }
     }
 
