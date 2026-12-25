@@ -6,6 +6,7 @@ use gpui::{
 };
 
 use crate::assets::{FONT, Icon};
+use crate::assistant::Link;
 use crate::captions::Edge;
 use crate::components::{
     Button, ButtonSize, ButtonVariant, FIELD_CONTEXT, KeyboardHome, Orientation, POPOVER_CONTEXT,
@@ -15,6 +16,7 @@ use crate::panels::{Browser, Inspector, Preview, Timeline};
 use crate::project::{PreviewTool, Project};
 use crate::theme::{ActiveTheme, ThemeChoice};
 
+mod assistant;
 mod export_dialog;
 mod licences;
 mod recorder;
@@ -137,6 +139,9 @@ pub(crate) struct Shell {
     shortcuts_open: bool,
     /// So is the list of licences.
     licences_open: bool,
+    /// And the window to connect an assistant.
+    assistant_open: bool,
+    link: Entity<Link>,
     /// The update banner was dismissed for this run.
     update_dismissed: bool,
 }
@@ -274,6 +279,9 @@ impl Shell {
                 .initial_fraction(0.6)
         });
 
+        let link = cx.new(|cx| Link::new(project.clone(), cx));
+        cx.observe(&link, |_, _, cx| cx.notify()).detach();
+
         Self {
             workspace,
             preview,
@@ -286,6 +294,8 @@ impl Shell {
             toasts: 0,
             shortcuts_open: false,
             licences_open: false,
+            assistant_open: false,
+            link,
             update_dismissed: false,
         }
     }
@@ -534,6 +544,12 @@ impl Shell {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.menu_open = false;
                         this.shortcuts_open = true;
+                        cx.notify();
+                    })))
+                .child(menu_item("menu-assistant", Some(Icon::Bot), "Connect an assistant", None, window)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.menu_open = false;
+                        this.assistant_open = true;
                         cx.notify();
                     })))
                 .child(menu_item("menu-licences", Some(Icon::Info), "Licences", None, window)
@@ -821,7 +837,8 @@ impl Shell {
 
     /// Whether the editor is what one sees, so its shortcuts may act.
     fn is_editing(&self, cx: &gpui::App) -> bool {
-        !self.home_open && !self.shortcuts_open && !self.licences_open && !self.project.read(cx).export_dialog
+        let covered = self.home_open || self.shortcuts_open || self.licences_open || self.assistant_open;
+        !covered && self.link.read(cx).asking.is_none() && !self.project.read(cx).export_dialog
     }
 
     /// `with_project` for shortcuts that change the edit.
@@ -833,8 +850,11 @@ impl Shell {
 
     /// Closes the topmost thing open, or selects nothing.
     fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.shortcuts_open || self.licences_open || self.menu_open {
-            (self.shortcuts_open, self.licences_open, self.menu_open) = (false, false, false);
+        if self.link.read(cx).asking.is_some() {
+            return self.with_link(cx, |link, cx| link.allow(false, cx));
+        }
+        if self.shortcuts_open || self.licences_open || self.assistant_open || self.menu_open {
+            (self.shortcuts_open, self.licences_open, self.assistant_open, self.menu_open) = (false, false, false, false);
             return cx.notify();
         }
         if self.home_open {
@@ -964,6 +984,10 @@ impl Shell {
         }
     }
 
+    fn pressed(&self, pressed: bool, cx: &mut Context<Self>) {
+        self.link.update(cx, |link, _| link.pressed = pressed);
+    }
+
     fn with_project(
         &self,
         cx: &mut Context<Self>,
@@ -987,6 +1011,9 @@ impl Render for Shell {
         let recorder = (recording && !self.home_open).then(|| self.recorder(window, cx));
         let shortcuts = self.shortcuts_open.then(|| self.shortcuts_dialog(window, cx));
         let licences = self.licences_open.then(|| self.licences_dialog(window, cx));
+        let assistant = self.assistant_open.then(|| self.assistant_dialog(window, cx));
+        let card = if self.home_open || fullscreen { None } else { self.assistant_card(window, cx) };
+        let question = self.assistant_question(window, cx);
 
         div()
             .key_context(KEY_CONTEXT)
@@ -1040,6 +1067,15 @@ impl Render for Shell {
                 this.dropped(dropped.paths(), window, cx)
             }))
             .on_key_down(cx.listener(Self::key))
+            // An assistant waits while the person drags something.
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.pressed(true, cx)))
+            .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.pressed(false, cx)))
+            // Let go outside the window.
+            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
+                if event.pressed_button.is_none() {
+                    this.pressed(false, cx);
+                }
+            }))
             .flex()
             .flex_col()
             .size_full()
@@ -1072,10 +1108,13 @@ impl Render for Shell {
                     ),
                 )
             })
+            .children(card)
             .children(recorder)
             .when_some(export_dialog, |this, dialog| this.child(dialog))
             .when_some(shortcuts, |this, dialog| this.child(dialog))
             .when_some(licences, |this, dialog| this.child(dialog))
+            .children(assistant)
+            .children(question)
     }
 }
 

@@ -84,7 +84,7 @@ jobs:
               export CMAKE_OSX_ARCHITECTURES=arm64
             fi
             FFMPEG_DIR="$PWD/.cache/media/ffmpeg-${{ steps.pins.outputs.ffmpeg }}-macos-$arch" \
-              cargo build --release -p opencut-desktop --target "$arch-apple-darwin"
+              cargo build --release -p opencut-desktop -p gume-assistant --target "$arch-apple-darwin"
           done
 
       - name: Bundle OpenCut.app
@@ -98,6 +98,10 @@ jobs:
           lipo -create -output "$binary" \
             target/aarch64-apple-darwin/release/opencut-desktop \
             target/x86_64-apple-darwin/release/opencut-desktop
+          # What assistants start to reach the open editor.
+          lipo -create -output "$app/Contents/MacOS/gume-assistant" \
+            target/aarch64-apple-darwin/release/gume-assistant \
+            target/x86_64-apple-darwin/release/gume-assistant
           # Every FFmpeg library the app links (by @rpath name), made universal.
           for name in $(otool -L "$binary" | awk '/@rpath\//{sub("@rpath/","",$1); print $1}'); do
             lipo -create -output "$app/Contents/Frameworks/$name" "$arm/lib/$name" "$intel/lib/$name"
@@ -107,6 +111,7 @@ jobs:
           sed "s/__VERSION__/$version/g" apps/desktop/packaging/macos/Info.plist > "$app/Contents/Info.plist"
           # Ad-hoc signature: required for Apple silicon to launch the binary at all.
           codesign --force --sign - "$app"/Contents/Frameworks/*.dylib
+          codesign --force --sign - "$app/Contents/MacOS/gume-assistant"
           codesign --force --sign - "$app"
           # Smoke test: the app's libraries all resolve.
           otool -L "$binary"
@@ -162,7 +167,7 @@ jobs:
           # x86-64 PCs that run Windows 10/11 have AVX2.
           export GGML_AVX=ON GGML_AVX2=ON GGML_FMA=ON GGML_F16C=ON
           cargo test --release -p opencut-media
-          cargo build --release -p opencut-desktop
+          cargo build --release -p opencut-desktop -p gume-assistant
 
       - name: Package
         shell: pwsh
@@ -171,6 +176,7 @@ jobs:
           $ffmpeg = ".cache/media/ffmpeg-${{ steps.pins.outputs.ffmpeg }}-windows-x86_64"
           New-Item -ItemType Directory -Force -Path dist/OpenCut/FFmpeg | Out-Null
           Copy-Item target/release/opencut-desktop.exe dist/OpenCut/OpenCut.exe
+          Copy-Item target/release/gume-assistant.exe dist/OpenCut/
           Copy-Item "$ffmpeg/bin/*.dll" dist/OpenCut/
           Copy-Item "$ffmpeg/COPYING.LGPLv2.1", "$ffmpeg/LICENSE.md", "$ffmpeg/BUILD.md" dist/OpenCut/FFmpeg/
           Get-ChildItem dist/OpenCut
@@ -242,7 +248,7 @@ jobs:
           export LD_LIBRARY_PATH="$FFMPEG_DIR/lib"
           export GGML_AVX=ON GGML_AVX2=ON GGML_FMA=ON GGML_F16C=ON
           cargo test --release -p opencut-media -p opencut-editor
-          cargo build --release -p opencut-desktop
+          cargo build --release -p opencut-desktop -p gume-assistant
 
       - name: Package
         run: |

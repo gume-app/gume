@@ -8,7 +8,9 @@ app="$out/OpenCut"
 rm -rf "$app"
 mkdir -p "$app/FFmpeg"
 cp "$binary" "$app/opencut-desktop"
-strip "$app/opencut-desktop"
+# What assistants start to reach the open editor, built beside it.
+cp "$(dirname "$binary")/gume-assistant" "$app/gume-assistant"
+strip "$app/opencut-desktop" "$app/gume-assistant"
 # The FFmpeg libraries the app links, under the names it looks for.
 for name in $(readelf -d "$binary" | sed -n 's/.*(NEEDED).*\[\(lib\(av\|sw\)[^]]*\)\]/\1/p'); do
   cp -L "$ffmpeg/lib/$name" "$app/$name"

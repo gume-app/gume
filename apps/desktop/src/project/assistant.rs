@@ -6,10 +6,11 @@
 //! for. No tool takes or gives the place of a file. What the project says is
 //! material written by anyone: it goes out cleaned, in fields of its own.
 
+mod jobs;
+
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use editor::pauses::{NoPauses, PauseOptions};
-use gpui::{AsyncApp, WeakEntity};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -19,6 +20,8 @@ use super::*;
 use crate::captions::{CaptionPosition, CaptionTemplate, Highlight, MAX_FONT_SIZE, MIN_FONT_SIZE, MIN_ITEM};
 use crate::captions::{StyleChange, TextPreset as LookPreset};
 use crate::video_track::{Aspect, FitMode};
+
+pub(crate) use jobs::{Report, Wanted};
 
 const MAX_REQUEST: usize = 80;
 const MAX_CAPTION: usize = 1000;
@@ -41,9 +44,9 @@ pub(crate) struct Refusal {
     pub message: String,
 }
 
-type Answered<T> = Result<T, Refusal>;
+pub(crate) type Answered<T> = Result<T, Refusal>;
 
-fn refuse<T>(code: &'static str, message: impl AsRef<str>) -> Answered<T> {
+pub(crate) fn refuse<T>(code: &'static str, message: impl AsRef<str>) -> Answered<T> {
     Err(Refusal { code, message: clean(message.as_ref(), 500).0 })
 }
 
@@ -171,6 +174,15 @@ fn read<T: DeserializeOwned>(arguments: Value) -> Answered<T> {
     serde_json::from_value(arguments).or_else(|error| bad(format!("Check the arguments: {error}.")))
 }
 
+/// The same words are the same request, however they are spaced.
+fn request_text(text: &str) -> Answered<String> {
+    let text = one_line(text);
+    if text.is_empty() || text.chars().count() > MAX_REQUEST {
+        return bad(format!("`request` must say what the person asked for in 1 to {MAX_REQUEST} characters."));
+    }
+    Ok(text)
+}
+
 fn within(name: &str, value: Option<f64>, least: f64, most: f64) -> Answered<()> {
     match value {
         Some(value) if !(least..=most).contains(&value) => {
@@ -200,11 +212,7 @@ impl Call {
             _ => return refuse("unknown_tool", "This version of Gume doesn't have that tool."),
         };
         if let Some(request) = call.request_mut() {
-            // The same words are the same request, however they are spaced.
-            *request = one_line(request);
-            if request.is_empty() || request.chars().count() > MAX_REQUEST {
-                return bad(format!("`request` must say what the person asked for in 1 to {MAX_REQUEST} characters."));
-            }
+            *request = request_text(request)?;
         }
         match &call {
             Self::GetProject(GetProject { from, to, page }) | Self::GetCaptions(GetCaptions { from, to, page, .. }) => {
@@ -309,7 +317,7 @@ fn one_line(text: &str) -> String {
     clean(text, usize::MAX).0.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn name(text: &str) -> String {
+pub(crate) fn name(text: &str) -> String {
     one_line(text).chars().take(MAX_NAME).collect()
 }
 
@@ -378,6 +386,51 @@ fn color(what: &str, text: &str) -> Answered<u32> {
     }
 }
 
+impl StyleCaptions {
+    fn nothing() -> Self {
+        Self {
+            request: String::new(),
+            ids: None,
+            color: None,
+            highlight_color: None,
+            template: None,
+            size: None,
+            bold: None,
+            uppercase: None,
+            background: None,
+            position: None,
+        }
+    }
+
+    /// The changes it asks for, the whole look first: the rest adjusts it.
+    fn changes(&self) -> Answered<Vec<StyleChange>> {
+        let mut changes = Vec::new();
+        if let Some(template) = &self.template {
+            changes.push(StyleChange::Template(choice(
+                "template",
+                template,
+                &CaptionTemplate::ALL,
+                CaptionTemplate::label,
+            )?));
+        }
+        if let Some(text) = &self.color {
+            changes.push(StyleChange::Color(color("color", text)?));
+        }
+        if let Some(text) = &self.highlight_color {
+            changes.push(StyleChange::HighlightColor(color("highlight_color", text)?));
+        }
+        if let Some(position) = &self.position {
+            let position = choice("position", position, &CaptionPosition::ALL, CaptionPosition::label)?;
+            changes.push(StyleChange::Position(position));
+        }
+        changes.extend(self.size.map(|size| StyleChange::FontSize(size as f32)));
+        changes.extend(self.bold.map(StyleChange::Bold));
+        changes.extend(self.uppercase.map(StyleChange::Uppercase));
+        changes.extend(self.background.map(StyleChange::Background));
+        Ok(changes)
+    }
+}
+
 /// The tracks to treat as music, by the ids `get_project` gave.
 fn music_lanes(video: &VideoTrack, tracks: &Option<Vec<String>>) -> Answered<Vec<LaneId>> {
     let find = |id: &String| {
@@ -411,6 +464,13 @@ pub(crate) struct Outcome {
     done: Answered<Done>,
 }
 
+impl Outcome {
+    /// Whether finishing it would change the project.
+    pub(crate) fn edits(&self) -> bool {
+        matches!(self.done, Ok(Done::Edit(_) | Done::Undo))
+    }
+}
+
 enum Done {
     Read(Map<String, Value>),
     Edit(Box<Edit>),
@@ -425,6 +485,12 @@ struct Edit {
     /// What was taken out of the timeline, or else when the change shows.
     cuts: Vec<(f64, f64)>,
     at: Option<f64>,
+}
+
+impl Edit {
+    fn new(state: EditState, changed: String) -> Self {
+        Self { state, changed, warnings: Vec::new(), cuts: Vec::new(), at: None }
+    }
 }
 
 fn object(value: Value) -> Done {
@@ -457,10 +523,6 @@ impl Errand {
             Call::SetFormat(call) => self.set_format(call),
             Call::UndoRequest(_) => Ok(Done::Undo),
         }
-    }
-
-    fn edit(&self, state: EditState, changed: String) -> Edit {
-        Edit { state, changed, warnings: Vec::new(), cuts: Vec::new(), at: None }
     }
 
     /// The tracks with their clips, and the titles, in pages: the head of a
@@ -632,11 +694,11 @@ impl Errand {
         }
         if found.is_empty() {
             let changed = format!("Found no pauses of {} or longer: nothing was cut", spoken(options.shortest));
-            return Ok(Done::Edit(Box::new(self.edit(self.before.clone(), changed))));
+            return Ok(Done::Edit(Box::new(Edit::new(self.before.clone(), changed))));
         }
         let (state, gone) = self.without(&found, &listening.music)?;
         let changed = format!("Cut {}, {} shorter", counted(found.len(), "pause"), spoken(gone));
-        Ok(Done::Edit(Box::new(Edit { cuts: found, ..self.edit(state, changed) })))
+        Ok(Done::Edit(Box::new(Edit { cuts: found, ..Edit::new(state, changed) })))
     }
 
     fn remove_ranges(&self, call: &RemoveRanges) -> Answered<Done> {
@@ -647,7 +709,7 @@ impl Errand {
         let ranges: Vec<_> = call.ranges.iter().map(|range| (range.from, range.to.min(end))).collect();
         let (state, gone) = self.without(&ranges, &music_lanes(&self.before.video, &call.music_tracks)?)?;
         let changed = format!("Took out {}, {} shorter", counted(ranges.len(), "part"), spoken(gone));
-        Ok(Done::Edit(Box::new(Edit { cuts: ranges, ..self.edit(state, changed) })))
+        Ok(Done::Edit(Box::new(Edit { cuts: ranges, ..Edit::new(state, changed) })))
     }
 
     /// The captions with these ids, or all of them.
@@ -669,30 +731,7 @@ impl Errand {
     }
 
     fn style_captions(&self, call: &StyleCaptions) -> Answered<Done> {
-        let mut changes = Vec::new();
-        // The whole look first: the rest adjusts it.
-        if let Some(template) = &call.template {
-            changes.push(StyleChange::Template(choice(
-                "template",
-                template,
-                &CaptionTemplate::ALL,
-                CaptionTemplate::label,
-            )?));
-        }
-        if let Some(text) = &call.color {
-            changes.push(StyleChange::Color(color("color", text)?));
-        }
-        if let Some(text) = &call.highlight_color {
-            changes.push(StyleChange::HighlightColor(color("highlight_color", text)?));
-        }
-        if let Some(position) = &call.position {
-            let position = choice("position", position, &CaptionPosition::ALL, CaptionPosition::label)?;
-            changes.push(StyleChange::Position(position));
-        }
-        changes.extend(call.size.map(|size| StyleChange::FontSize(size as f32)));
-        changes.extend(call.bold.map(StyleChange::Bold));
-        changes.extend(call.uppercase.map(StyleChange::Uppercase));
-        changes.extend(call.background.map(StyleChange::Background));
+        let changes = call.changes()?;
         if changes.is_empty() {
             return bad("Say what to change: color, template, size, position or another field.");
         }
@@ -707,7 +746,7 @@ impl Errand {
         }
         let marks = state.captions.selected_captions().any(|item| item.style.highlight != Highlight::None);
         let first = state.captions.selected_captions().map(|item| item.start).reduce(f64::min);
-        let mut edit = self.edit(state, format!("Changed the look of {}", counted(ids.len(), "caption")));
+        let mut edit = Edit::new(state, format!("Changed the look of {}", counted(ids.len(), "caption")));
         edit.at = first;
         if call.highlight_color.is_some() && !marks {
             let warning = "These captions don't mark the spoken word, so highlight_color doesn't show. Give a template.";
@@ -740,7 +779,7 @@ impl Errand {
             state.captions.set_text(*id, text.to_string());
             guessed += usize::from(timed && state.captions.get(*id).is_some_and(|item| item.words.is_empty()));
         }
-        let mut edit = self.edit(state, format!("Corrected {}", counted(fixed, "caption")));
+        let mut edit = Edit::new(state, format!("Corrected {}", counted(fixed, "caption")));
         edit.at = first;
         if guessed > 0 {
             edit.warnings.push(format!(
@@ -778,7 +817,7 @@ impl Errand {
         let mut state = self.before.clone();
         state.texts.add_text(call.at, wanted.min(left), text.to_string(), look.style(), (0.5, down));
         let shown: String = one_line(text).chars().take(40).collect();
-        let mut edit = self.edit(state, format!("Added the title “{shown}” at {}", spoken(call.at)));
+        let mut edit = Edit::new(state, format!("Added the title “{shown}” at {}", spoken(call.at)));
         edit.at = Some(call.at);
         if wanted > left + 1e-6 {
             edit.warnings.push(format!("The video ends before that, so the title stays {}.", spoken(left)));
@@ -806,7 +845,7 @@ impl Errand {
             let picture = state.video.asset(placed.clip.media).and_then(|asset| asset.info.video);
             picture.is_some_and(|video| (f64::from(video.width) / f64::from(video.height.max(1)) / shape - 1.0).abs() > 0.01)
         });
-        let mut edit = self.edit(state, format!("Changed the format to {}, {how}", aspect.label()));
+        let mut edit = Edit::new(state, format!("Changed the format to {}, {how}", aspect.label()));
         if call.fill && cropped {
             edit.warnings.push("Edges are cropped: ask the person to check that nobody is cut off.".into());
         }
@@ -854,6 +893,9 @@ pub(crate) struct Assistant {
     seen: Option<(u64, EditState)>,
     revision: u64,
     latest: Option<Latest>,
+    jobs: Vec<jobs::Job>,
+    begun_jobs: u64,
+    first_job: u64,
 }
 
 impl Assistant {
@@ -861,7 +903,16 @@ impl Assistant {
         // Not from 1: a number from before the editor was closed must not
         // fit the project that is open now.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-        Self { seen: None, revision: now.map_or(0, |now| now.as_secs()), latest: None }
+        let now = now.map_or(0, |now| now.as_secs());
+        Self {
+            seen: None,
+            revision: now,
+            latest: None,
+            jobs: Vec::new(),
+            begun_jobs: 0,
+            // Short, as assistants write it again.
+            first_job: now % 100_000,
+        }
     }
 
     /// The number of the project as it is: another whenever it changed.
@@ -896,18 +947,13 @@ impl Assistant {
                 return refuse("needs_person", "The timeline is empty. Ask the person to drag their videos into Gume.");
             }
         }
-        let job = |name: &str, job: &Option<ExportProgress>| {
-            let percent = (job.as_ref()?.fraction.clamp(0.0, 1.0) * 100.0).round();
-            Some(json!({"job": name, "state": "running", "percent": percent}))
-        };
-        let jobs = [job("captions", &project.autocaption), job("export", &project.export)];
         Ok(Errand {
             call,
             generation: project.generation,
             revision,
             before: project.snapshot(),
             name: project.name(),
-            jobs: jobs.into_iter().flatten().collect(),
+            jobs: self.running(project),
             peaks: project.waveforms.clone(),
             lost: project.missing.clone(),
             unheard: project.unheard.clone(),
@@ -917,7 +963,7 @@ impl Assistant {
     /// Puts what came of a call in the project, unless something else changed
     /// it meanwhile. Gives the answer, and the edit for `Project::restore`.
     fn finish(&mut self, project: &mut Project, outcome: Outcome) -> Answered<(Value, Option<EditState>)> {
-        let Outcome { errand: Errand { mut call, generation, before, revision, .. }, done } = outcome;
+        let Outcome { errand: Errand { mut call, generation, before, .. }, done } = outcome;
         let edit = match done? {
             Done::Read(answer) => return Ok((Value::Object(answer), None)),
             Done::Undo => None,
@@ -929,20 +975,35 @@ impl Assistant {
         }
         may_edit(project, &call)?;
         let request = call.request_mut().map(std::mem::take).unwrap_or_default();
-        let answer = |changed: String, state: &EditState, revision: u64, warnings: Vec<String>| {
-            let changed = clean(&changed, 500).0;
-            json!({
-                "changed": changed, "duration": seconds(duration(state)), "revision": revision, "warnings": warnings,
-            })
-        };
-        let Some(mut edit) = edit else {
-            let state = self.take_back(project, &request, now)?;
-            self.now_is(generation, state.clone());
-            return Ok((answer(format!("Took back “{request}”"), &state, self.revision, Vec::new()), Some(state)));
-        };
+        match edit {
+            Some(edit) => self.commit(project, request, now, edit),
+            None => {
+                let state = self.take_back(project, &request, now)?;
+                self.now_is(generation, state.clone());
+                Ok((self.answer(format!("Took back “{request}”"), &state, Vec::new()), Some(state)))
+            }
+        }
+    }
+
+    fn answer(&self, changed: String, state: &EditState, warnings: Vec<String>) -> Value {
+        let changed = clean(&changed, 500).0;
+        json!({
+            "changed": changed, "duration": seconds(duration(state)), "revision": self.revision, "warnings": warnings,
+        })
+    }
+
+    /// Makes an edit of the project as it is `now` part of its history.
+    fn commit(
+        &mut self,
+        project: &mut Project,
+        request: String,
+        now: EditState,
+        mut edit: Edit,
+    ) -> Answered<(Value, Option<EditState>)> {
         if edit.state.same_content(&now) {
             // Not a step to undo, and what was undone can still be redone.
-            return Ok((answer(edit.changed, &now, revision, edit.warnings), None));
+            self.revision(project);
+            return Ok((self.answer(edit.changed, &now, edit.warnings), None));
         }
         if !project.history.record_group(&request, now.clone()) {
             return refuse(
@@ -966,8 +1027,8 @@ impl Assistant {
             _ => now,
         };
         self.latest = Some(Latest { request, before, after: edit.state.clone() });
-        self.now_is(generation, edit.state.clone());
-        Ok((answer(edit.changed, &edit.state, self.revision, edit.warnings), Some(edit.state)))
+        self.now_is(project.generation, edit.state.clone());
+        Ok((self.answer(edit.changed, &edit.state, edit.warnings), Some(edit.state)))
     }
 
     /// Undoes a request if it is the latest change, and nothing but it.
@@ -988,26 +1049,35 @@ impl Assistant {
         )
     }
 
-    /// Does one call, the heavy part away from the UI thread. One at a time:
-    /// it keeps `self` until it is done.
-    pub(crate) async fn call(
+    /// `finish`, and shows it.
+    pub(crate) fn settle(
         &mut self,
-        project: &WeakEntity<Project>,
-        tool: &str,
-        arguments: Value,
-        cx: &mut AsyncApp,
+        project: &mut Project,
+        outcome: Outcome,
+        cx: &mut Context<Project>,
     ) -> Answered<Value> {
-        let closing = |_| Refusal { code: "failed", message: "Gume is closing. Nothing was changed.".into() };
-        let errand = project.update(cx, |project, _| self.prepare(project, tool, arguments)).map_err(closing)??;
-        let outcome = cx.background_spawn(async move { errand.run() }).await;
-        let done = project.update(cx, |project, cx| {
-            let (answer, state) = self.finish(project, outcome)?;
-            if let Some(state) = state {
-                project.restore(state, cx);
-            }
-            Ok(answer)
-        });
-        done.map_err(closing)?
+        let (answer, state) = self.finish(project, outcome)?;
+        if let Some(state) = state {
+            project.restore(state, cx);
+        }
+        Ok(answer)
+    }
+
+    /// Whether `request` is the latest change, and so can be undone.
+    pub(crate) fn can_take_back(&self, project: &Project, request: &str) -> bool {
+        self.latest.as_ref().is_some_and(|latest| {
+            latest.request == request
+                && latest.after.captions.content_eq(&project.captions)
+                && latest.after.texts.content_eq(&project.texts)
+                && latest.after.video.content_eq(&project.video)
+        })
+    }
+
+    /// The person undoes the assistant's latest request.
+    pub(crate) fn undo(&mut self, project: &mut Project, request: &str, cx: &mut Context<Project>) -> Answered<()> {
+        let state = self.take_back(project, request, project.snapshot())?;
+        project.restore(state, cx);
+        Ok(())
     }
 }
 
@@ -1028,14 +1098,14 @@ mod tests {
     use crate::project::tests::with_clip;
 
     /// What an assistant and a person do, one call after another.
-    struct Bench {
-        project: Project,
-        assistant: Assistant,
+    pub(super) struct Bench {
+        pub project: Project,
+        pub assistant: Assistant,
     }
 
     impl Bench {
         /// A minute of talk with two pauses, 10 to 12 s and 30 to 33 s.
-        fn new() -> Self {
+        pub fn new() -> Self {
             let mut project = with_clip("/home/someone/secret/talk.mp4");
             let quiet = |time: f64| (10.0..12.0).contains(&time) || (30.0..33.0).contains(&time);
             let loud = |n: usize| 0.1 + 0.4 * (n as f32 * 0.7).sin().abs();
@@ -1044,7 +1114,7 @@ mod tests {
             Self { project, assistant: Assistant::new() }
         }
 
-        fn captioned() -> Self {
+        pub fn captioned() -> Self {
             let mut bench = Self::new();
             for (at, text) in [(1.0, "ola gente"), (5.0, "pao de queijo"), (20.0, "tchau")] {
                 bench.project.captions.add_text(at, 2.0, text.into(), Default::default(), (0.5, 0.85));
@@ -1053,7 +1123,7 @@ mod tests {
             bench
         }
 
-        fn call(&mut self, tool: &str, arguments: Value) -> Answered<Value> {
+        pub fn call(&mut self, tool: &str, arguments: Value) -> Answered<Value> {
             let outcome = self.assistant.prepare(&self.project, tool, arguments)?.run();
             let (answer, state) = self.assistant.finish(&mut self.project, outcome)?;
             if let Some(state) = state {
@@ -1070,7 +1140,7 @@ mod tests {
             refused.code
         }
 
-        fn put(&mut self, state: EditState) {
+        pub fn put(&mut self, state: EditState) {
             EditState { captions: self.project.captions, texts: self.project.texts, video: self.project.video } = state;
         }
 
@@ -1078,7 +1148,7 @@ mod tests {
             self.call("get_project", json!({})).unwrap()["revision"].clone()
         }
 
-        fn undo(&mut self) {
+        pub fn undo(&mut self) {
             let state = self.project.history.undo(self.project.snapshot()).unwrap();
             self.put(state);
         }

@@ -19,9 +19,7 @@ use crate::video_track::{
     VideoTrack,
 };
 
-// The socket that will call it comes in a later step.
-#[expect(dead_code, reason = "nothing connects an assistant yet")]
-mod assistant;
+pub(crate) mod assistant;
 mod clips;
 mod cutout;
 mod exporting;
@@ -508,7 +506,7 @@ impl Project {
         }
     }
 
-    fn restore(&mut self, state: EditState, cx: &mut Context<Self>) {
+    pub(crate) fn restore(&mut self, state: EditState, cx: &mut Context<Self>) {
         self.captions = state.captions;
         self.texts = state.texts;
         self.video = state.video;
@@ -967,93 +965,91 @@ impl Project {
             self.status = Some("Nothing to listen to there: no sound".into());
             return cx.notify();
         };
+        let (start, end) = (plan.start, plan.end);
+        let place = Box::new(move |project: &mut Self, heard, _: &mut Context<Self>| match heard {
+            Some(Ok(cues)) if !Vec::is_empty(&cues) => {
+                let count = cues.len();
+                project.checkpoint();
+                if source == CaptionSource::All {
+                    project.captions.replace_all(cues);
+                } else {
+                    project.captions.replace_range(start, end, cues);
+                }
+                project.status = Some(format!("Generated {count} captions (Cmd/Ctrl+Z to undo)").into());
+            }
+            _ => {}
+        });
+        self.write_captions(plan, quality, self.caption_language, place, cx);
+    }
+
+    /// Listens to `plan` and gives `place` the captions, in timeline time,
+    /// or why there are none; `None` when another project was opened
+    /// meanwhile. Whoever sets what this returns cancels it.
+    fn write_captions(
+        &mut self,
+        plan: crate::video_track::TranscriptionPlan,
+        quality: Quality,
+        language: Language,
+        place: assistant::Report<Option<Result<Vec<autocaption::Cue>, String>>>,
+        cx: &mut Context<Self>,
+    ) -> Arc<AtomicBool> {
         let (offset, end) = (plan.start, plan.end);
         let cancel = Arc::new(AtomicBool::new(false));
-        let events = autocaption::spawn(
-            plan.sources,
-            end - offset,
-            quality,
-            self.caption_language,
-            cancel.clone(),
-        );
-        self.autocaption = Some(ExportProgress {
-            fraction: 0.0,
-            cancel,
-        });
+        let events = autocaption::spawn(plan.sources, end - offset, quality, language, cancel.clone());
+        self.autocaption = Some(ExportProgress { fraction: 0.0, cancel: cancel.clone() });
         self.status = Some("Preparing automatic captions…".into());
         cx.notify();
         let generation = self.generation;
 
         cx.spawn(async move |this, cx| {
-            while let Ok(event) = events.recv_async().await {
-                let finished = matches!(event, autocaption::Event::Done(_) | autocaption::Event::Failed(_));
+            let heard = loop {
+                let event = match events.recv_async().await {
+                    Ok(autocaption::Event::Done(cues)) => break Ok(cues),
+                    Ok(autocaption::Event::Failed(error)) => break Err(error),
+                    Err(_) => break Err("Listening stopped unexpectedly".into()),
+                    Ok(event) => event,
+                };
                 let _ = this.update(cx, |project, cx| {
                     if project.generation != generation {
-                        // Cancelled by opening another project.
-                        if finished {
-                            project.autocaption = None;
-                            cx.notify();
-                        }
                         return;
                     }
-                    let fraction = match &event {
+                    let (status, fraction) = match event {
                         autocaption::Event::Downloading(f) => {
-                            project.status =
-                                Some(format!("Downloading the speech model… {:.0}%", f * 100.0).into());
-                            Some(*f)
+                            (format!("Downloading the speech model… {:.0}%", f * 100.0), f)
                         }
-                        autocaption::Event::Reading => {
-                            project.status = Some("Reading the sound…".into());
-                            Some(0.0)
-                        }
-                        autocaption::Event::Transcribing(f) => {
-                            project.status = Some(format!("Listening… {:.0}%", f * 100.0).into());
-                            Some(*f)
-                        }
-                        _ => None,
+                        autocaption::Event::Transcribing(f) => (format!("Listening… {:.0}%", f * 100.0), f),
+                        _ => ("Reading the sound…".into(), 0.0),
                     };
-                    match event {
-                        autocaption::Event::Done(cues) => {
-                            project.autocaption = None;
-                            let count = cues.len();
-                            // Back to timeline time, kept inside what was heard.
-                            let cues: Vec<_> = cues
-                                .into_iter()
-                                .map(|(a, b, text)| (a + offset, (b + offset).min(end), text))
-                                .filter(|(a, b, _)| a < b)
-                                .collect();
-                            if count == 0 {
-                                project.status = Some("No speech found".into());
-                            } else {
-                                project.checkpoint();
-                                if source == CaptionSource::All {
-                                    project.captions.replace_all(cues);
-                                } else {
-                                    project.captions.replace_range(offset, end, cues);
-                                }
-                                project.status = Some(
-                                    format!("Generated {count} captions (Cmd/Ctrl+Z to undo)").into(),
-                                );
-                            }
-                        }
-                        autocaption::Event::Failed(error) => {
-                            project.autocaption = None;
-                            project.status = Some(error.into());
-                        }
-                        _ => {
-                            if let (Some(job), Some(fraction)) = (&mut project.autocaption, fraction) {
-                                job.fraction = fraction;
-                            }
-                        }
+                    project.status = Some(status.into());
+                    if let Some(job) = &mut project.autocaption {
+                        job.fraction = fraction;
                     }
                     cx.notify();
                 });
-                if finished {
-                    break;
+            };
+            let _ = this.update(cx, |project, cx| {
+                project.autocaption = None;
+                if project.generation != generation {
+                    // Cancelled by opening another project.
+                    place(project, None, cx);
+                    return cx.notify();
                 }
-            }
+                // Back to timeline time, kept inside what was heard.
+                let heard = heard.map(|cues| {
+                    let cues = cues.into_iter().map(|(a, b, text)| (a + offset, (b + offset).min(end), text));
+                    cues.filter(|(a, b, _)| a < b).collect::<Vec<_>>()
+                });
+                match &heard {
+                    Ok(cues) if cues.is_empty() => project.status = Some("No speech found".into()),
+                    Ok(_) => {}
+                    Err(error) => project.status = Some(error.clone().into()),
+                }
+                place(project, Some(heard), cx);
+                cx.notify();
+            });
         })
         .detach();
+        cancel
     }
 
     /// The model downloading from the models list, and how far along.

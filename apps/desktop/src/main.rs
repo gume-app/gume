@@ -7,6 +7,7 @@ use gpui::{
 };
 
 mod assets;
+mod assistant;
 mod audio;
 // The editing engine, shared with the Android app.
 use editor::{
@@ -23,6 +24,7 @@ mod update;
 
 use shell::Shell;
 
+#[cfg_attr(feature = "assistant-visit", expect(unreachable_code))]
 fn main() {
     #[cfg(target_os = "linux")]
     {
@@ -43,6 +45,9 @@ fn main() {
             }
         }
     }
+
+    #[cfg(feature = "assistant-visit")]
+    return assistant::visit::run();
 
     // Files opened from Finder (double-click, "Open with") arrive as URLs,
     // possibly before the window exists; the shell picks them up.

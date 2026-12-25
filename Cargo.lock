@@ -3921,6 +3921,7 @@ dependencies = [
  "opencut-media",
  "serde",
  "serde_json",
+ "uds_windows",
  "unicode-segmentation",
  "ureq",
  "winresource",
