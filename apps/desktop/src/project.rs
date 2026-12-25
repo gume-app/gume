@@ -1,6 +1,6 @@
 //! The open project: media, the video and caption tracks, and playback.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,11 +19,15 @@ use crate::video_track::{
     VideoTrack,
 };
 
+// The socket that will call it comes in a later step.
+#[expect(dead_code, reason = "nothing connects an assistant yet")]
+mod assistant;
 mod clips;
 mod cutout;
 mod exporting;
 mod library;
 mod motion;
+mod pauses;
 mod recording;
 mod selection;
 mod sound;
@@ -31,6 +35,7 @@ mod texts;
 mod ui;
 
 pub(crate) use clips::DropPlace;
+pub(crate) use pauses::{KEEP_OF_PAUSE, SHORTEST_PAUSE};
 pub(crate) use recording::VoiceOver;
 pub(crate) use selection::Marquee;
 pub(crate) use ui::{BrowserTab, InspectorTab, MAX_TIMELINE_ZOOM, PreviewTool, UiState};
@@ -130,6 +135,8 @@ pub(crate) struct Project {
     pub thumbnails: HashMap<MediaId, Arc<RenderImage>>,
     /// Sound outlines for drawing waveforms, `PEAKS_PER_SECOND` per second.
     pub waveforms: HashMap<MediaId, Arc<Vec<f32>>>,
+    /// Media whose sound couldn't be read: no outline will come.
+    unheard: HashSet<MediaId>,
     /// The file each media item's pictures and sound outline were asked
     /// for: undo can give an id another file.
     previewed: HashMap<MediaId, PathBuf>,
@@ -197,6 +204,7 @@ pub(crate) struct Project {
     /// Clips whose loudness is being measured.
     measuring: Vec<ClipId>,
     recording: Option<recording::Recording>,
+    pauses: pauses::Pauses,
     /// The microphones found; see `find_microphones`.
     pub microphones: Vec<String>,
     /// The one to record from, or the system's default.
@@ -221,6 +229,7 @@ impl Project {
             playhead: 0.0,
             thumbnails: HashMap::new(),
             waveforms: HashMap::new(),
+            unheard: HashSet::new(),
             previewed: HashMap::new(),
             filmstrips: Default::default(),
             status: None,
@@ -261,6 +270,7 @@ impl Project {
             beats: HashMap::new(),
             measuring: Vec::new(),
             recording: None,
+            pauses: Default::default(),
             microphones: Vec::new(),
             microphone: None,
             record_muted: true,
@@ -526,6 +536,7 @@ impl Project {
     fn forget_previews(&mut self, id: MediaId) -> Vec<Arc<RenderImage>> {
         self.previewed.remove(&id);
         self.waveforms.remove(&id);
+        self.unheard.remove(&id);
         if let Some(beats) = self.beats.remove(&id) {
             beats.cancel.store(true, Ordering::SeqCst);
         }
@@ -829,14 +840,16 @@ impl Project {
                 async move { media::peaks(&path, PEAKS_PER_SECOND).ok() }
             });
             cx.spawn(async move |this, cx| {
-                if let Some(peaks) = reading.await {
-                    let _ = this.update(cx, |project, cx| {
-                        if project.is_current(generation, id, &path) {
-                            project.waveforms.insert(id, Arc::new(peaks));
-                            cx.notify();
+                let peaks = reading.await;
+                let _ = this.update(cx, |project, cx| {
+                    if project.is_current(generation, id, &path) {
+                        match peaks {
+                            Some(peaks) => drop(project.waveforms.insert(id, Arc::new(peaks))),
+                            None => drop(project.unheard.insert(id)),
                         }
-                    });
-                }
+                        cx.notify();
+                    }
+                });
             })
             .detach();
         }
@@ -1362,6 +1375,8 @@ impl Project {
         pictures.extend(self.thumbnails.drain().map(|(_, picture)| picture));
         release(pictures, cx);
         self.waveforms.clear();
+        self.unheard.clear();
+        self.pauses = Default::default();
         self.previewed = self.video.media().iter().map(|asset| (asset.id, asset.path.clone())).collect();
         let assets: Vec<_> = self
             .video

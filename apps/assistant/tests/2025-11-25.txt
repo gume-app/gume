@@ -1,0 +1,17 @@
+> {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"roots":{"listChanged":true},"sampling":{},"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"ExampleClient","title":"Example Client Display Name","version":"1.0.0"}}}
+< {"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"gume","title":"Gume","version":"VERSION"},"instructions":"..."}}
+> {"jsonrpc":"2.0","method":"notifications/initialized"}
+> {"jsonrpc":"2.0","id":1,"method":"ping"}
+< {"jsonrpc":"2.0","id":1,"result":{}}
+> {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+< {"jsonrpc":"2.0","id":2,"result":{"tools":"..."}}
+> {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_project","_meta":{"progressToken":3}}}
+? {"v":1,"helper":"VERSION","client":"ExampleClient","tool":"get_project","args":{},"wait_ms":null}
+! {"v":1,"error":{"code":"needs_person","message":"Ask the person to press Allow in Gume, then try again."}}
+< {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"needs_person: Ask the person to press Allow in Gume, then try again."}],"isError":true}}
+> {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_project","arguments":{"from":0,"to":10,"page":null}}}
+? {"v":1,"helper":"VERSION","client":"ExampleClient","tool":"get_project","args":{"from":0,"to":10},"wait_ms":null}
+! {"v":1,"ok":{"name":"Aula 3","revision":1}}
+< {"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"{\"name\":\"Aula 3\",\"revision\":1}"}],"isError":false}}
+> {"jsonrpc":"2.0","id":5,"method":"server/discover"}
+< {"jsonrpc":"2.0","id":5,"error":{"code":-32601,"message":"Unknown method: server/discover"}}

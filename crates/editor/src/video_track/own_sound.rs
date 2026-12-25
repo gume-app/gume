@@ -42,6 +42,13 @@ impl OwnSound {
         self.picture += grown * speed;
     }
 
+    /// The end of the clip, `duration` long, is about to be cut off: what is
+    /// heard before that stays, also where only a longer clip let it play.
+    pub(super) fn hold_end(&mut self, duration: f64, speed: f64) {
+        self.end = self.end_in(duration, speed);
+        self.picture = self.picture.max(duration * speed);
+    }
+
     /// Where it goes silent in a clip `duration` long.
     fn end_in(&self, duration: f64, speed: f64) -> f64 {
         self.end + (duration * speed - self.picture).max(0.0)
@@ -170,6 +177,27 @@ impl VideoTrack {
         let piece = self.piece(id).filter(|piece| !piece.silent)?;
         let asset = self.asset(piece.media).filter(|asset| asset.info.has_audio)?;
         Heard::new(&piece, asset.info.duration)
+    }
+
+    /// Every sound that plays, music aside (see `Lane::is_music`): its media,
+    /// where its clip starts on the timeline, and what is heard of it.
+    pub(crate) fn voices(&self, music: &[LaneId]) -> Vec<(MediaId, f64, Heard)> {
+        let main = Some(&self.main).filter(|main| !main.hidden && !main.muted && main.volume > 0.0);
+        let lanes = self.lanes.iter().filter(|lane| {
+            !lane.hidden && !lane.muted && lane.volume > 0.0 && !lane.is_music(music)
+        });
+        let main = main.into_iter().flat_map(|_| self.placed()).map(|placed| Piece::main(&placed));
+        let lanes = lanes.flat_map(|lane| lane.clips.iter().map(move |clip| Piece::lane(clip, lane)));
+        main.chain(lanes)
+            .filter(|piece| match piece.volume_keys.keys() {
+                [] => piece.volume > 0.0,
+                keys => keys.iter().any(|key| key.value > 0.0),
+            })
+            .filter_map(|piece| {
+                let asset = self.asset(piece.media).filter(|asset| asset.info.has_audio && !piece.silent)?;
+                Some((piece.media, piece.start, Heard::new(&piece, asset.info.duration)?))
+            })
+            .collect()
     }
 
     /// Whether a clip has both a moving picture and a sound of its own, so

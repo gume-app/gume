@@ -1,0 +1,20 @@
+> {"jsonrpc":"2.0","id":"discover-1","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2027-01-15","io.modelcontextprotocol/clientInfo":{"name":"ExampleClient","version":"1.0.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+< {"jsonrpc":"2.0","id":"discover-1","error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28","2025-11-25","2025-06-18","2024-11-05"],"requested":"2027-01-15"}}}
+> {"jsonrpc":"2.0","id":"discover-2","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"ExampleClient","version":"1.0.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}
+< {"jsonrpc":"2.0","id":"discover-2","result":{"resultType":"complete","supportedVersions":["2026-07-28","2025-11-25","2025-06-18","2024-11-05"],"capabilities":{"tools":{}},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"gume","title":"Gume","version":"VERSION"}},"instructions":"...","ttlMs":3600000,"cacheScope":"public"}}
+> {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+< {"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","tools":"...","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"gume","title":"Gume","version":"VERSION"}},"ttlMs":3600000,"cacheScope":"public"}}
+> {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"cut_pauses","arguments":{"request":"Corta as pausas","shortest":0.5},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"Example\nClient","version":"1.0.0"},"io.modelcontextprotocol/clientCapabilities":{},"traceparent":"00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01"}}}
+? {"v":1,"helper":"VERSION","client":"ExampleClient","tool":"cut_pauses","args":{"request":"Corta as pausas","shortest":0.5},"wait_ms":null}
+! {"v":1,"ok":{"changed":"Cut 14 pauses, 38.2 s shorter","duration":92.4,"revision":8}}
+< {"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","content":[{"type":"text","text":"{\"changed\":\"Cut 14 pauses, 38.2 s shorter\",\"duration\":92.4,\"revision\":8}"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"gume","title":"Gume","version":"VERSION"}}}}
+> {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"undo_request","arguments":{"request":"Corta as pausas"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+? {"v":1,"helper":"VERSION","client":"","tool":"undo_request","args":{"request":"Corta as pausas"},"wait_ms":null}
+! {"v":1,"error":{"code":"person_undid","message":"The person already undid it."}}
+< {"jsonrpc":"2.0","id":3,"result":{"resultType":"complete","content":[{"type":"text","text":"person_undid: The person already undid it."}],"isError":true,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"gume","title":"Gume","version":"VERSION"}}}}
+> {"jsonrpc":"2.0","id":4,"method":"ping","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+< {"jsonrpc":"2.0","id":4,"error":{"code":-32601,"message":"Unknown method: ping"}}
+> {"jsonrpc":"2.0","id":5,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}
+< {"jsonrpc":"2.0","id":5,"error":{"code":-32602,"message":"`_meta` must have io.modelcontextprotocol/clientCapabilities"}}
+> {"jsonrpc":"2.0","id":6,"method":"tools/list"}
+< {"jsonrpc":"2.0","id":6,"error":{"code":-32602,"message":"`_meta` must have io.modelcontextprotocol/protocolVersion, or `initialize` come first"}}

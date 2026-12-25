@@ -18,10 +18,12 @@ use crate::sound::Sound;
 
 mod motion;
 mod own_sound;
+mod ranges;
 mod selection;
 mod tracks;
 
 pub use own_sound::{Heard, OwnSound};
+pub(crate) use ranges::Cuts;
 pub use selection::CopiedClips;
 pub use tracks::{LaneTarget, MainTrack, TrackId};
 

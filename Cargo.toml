@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
   'apps/android/rust',
+  'apps/assistant',
   'apps/desktop',
   'crates/editor',
   'crates/media',

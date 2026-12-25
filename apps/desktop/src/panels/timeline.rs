@@ -15,6 +15,7 @@ mod drops;
 mod heads;
 mod menus;
 mod paint;
+mod pauses;
 mod scene;
 mod toolbar;
 mod view;
@@ -119,6 +120,9 @@ impl Timeline {
     }
 
     fn project_changed(&mut self, project: Entity<Project>, cx: &mut Context<Self>) {
+        if project.read(cx).pauses_open() {
+            project.update(cx, |project, cx| project.refresh_pauses(cx));
+        }
         let state = project.read(cx);
         let (zoom, playhead, duration) = (state.ui.timeline_zoom, state.playhead, state.duration());
         if state.generation() != self.generation {
@@ -246,6 +250,9 @@ impl Timeline {
             return CursorStyle::Arrow;
         };
         let project = self.project.read(cx);
+        if self.pause_at(position, project).is_some() {
+            return CursorStyle::PointingHand;
+        }
         match self.hit(position, project) {
             Hit::ClipEdge(id, _) if project.video.is_locked(id) => CursorStyle::PointingHand,
             Hit::ClipEdge(..) | Hit::ItemEdge(..) | Hit::Mark(_) | Hit::Fade(..) => CursorStyle::ResizeLeftRight,
@@ -265,6 +272,7 @@ impl Timeline {
             rows: Vec::new(),
             blocks: Vec::new(),
             bands: Vec::new(),
+            pauses: scene::pause_bands(project, &view),
             ghosts: Vec::new(),
             insert: None,
             new_track: None,
@@ -558,12 +566,14 @@ impl Render for Timeline {
         }
         let colors = window.theme().colors;
         let toolbar = self.toolbar(window, cx);
+        let pauses = self.pause_strip(window, cx);
         let heads = self.heads(window, cx);
         let tracks = self.tracks(window, cx);
         card(window)
             .flex()
             .flex_col()
             .child(toolbar)
+            .children(pauses)
             .child(
                 div()
                     .flex()
