@@ -313,7 +313,7 @@ mod tests {
 
     impl Sweep {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("opencut-own-sound-{}-{name}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("gume-own-sound-{}-{name}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let samples: Vec<f32> =
                 (0..RATE * LENGTH as usize).flat_map(|n| [sweep(n as f64 / RATE as f64); 2]).collect();
@@ -905,7 +905,7 @@ mod tests {
         let (mut track, clip) = sweep.track(2.0);
         track.split_at(1.0).unwrap();
         track.add_to_lane(LaneKind::Video, track.media()[0].id, 14.0).unwrap();
-        let path = sweep.0.join("edit.opencut");
+        let path = sweep.0.join("edit.gume");
         let reopened = |video: &VideoTrack| {
             let state = EditState { captions: CaptionTrack::default(), texts: CaptionTrack::default(), video: video.clone() };
             project_file::save(&path, &state, None).unwrap();

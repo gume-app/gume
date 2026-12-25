@@ -1,4 +1,4 @@
-//! The OpenCut editing engine, shared by the desktop and Android apps:
+//! The Gume editing engine, shared by the desktop and Android apps:
 //! the timeline model, undo, project files, the audio mixer and time
 //! stretch, the frame compositor, caption drawing, export, and automatic
 //! captions. No UI here.

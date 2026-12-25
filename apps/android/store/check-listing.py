@@ -20,7 +20,7 @@ from art import app_name
 LIMITS = {"title": 30, "short": 80, "full": 4000}
 # What Google asks to leave out of titles and short descriptions, and other apps' names.
 SELLING = r"\b(best|top|new|free|sale|discount|melhor|novo|nova|gr[aá]tis|gratuito|promo[cç][aã]o)\b|#1|!"
-BRANDS = r"\b(capcut|inshot|kinemaster|canva|tiktok|instagram|reels|shorts|youtube|whatsapp|facebook|kdenlive|premiere|google|opencut)\b"
+BRANDS = r"\b(capcut|inshot|kinemaster|canva|tiktok|instagram|reels|shorts|youtube|whatsapp|facebook|kdenlive|premiere|google|gume)\b"
 
 options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 options.add_argument("--name")

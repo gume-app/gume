@@ -591,7 +591,7 @@ class Editor(private val context: Context, scope: CoroutineScope) {
     private var opening: Job? = null
 
     /** Where a new project goes, whoever saves it first. */
-    private val fresh by lazy { File(projectsDir(context), "Project ${System.currentTimeMillis()}.opencut") }
+    private val fresh by lazy { File(projectsDir(context), "Project ${System.currentTimeMillis()}.gume") }
 
     /** Whether there is anything to write. A new project without anything in it leaves no file. */
     private fun unsaved(): Boolean {

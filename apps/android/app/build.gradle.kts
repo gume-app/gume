@@ -8,19 +8,19 @@ plugins {
 }
 
 // The release workflow passes the version from the tag.
-val appVersion = (project.findProperty("opencutVersion") as String?) ?: "0.10.0"
+val appVersion = (project.findProperty("gumeVersion") as String?) ?: "0.10.0"
 // Two digits for each part of the store's version code, which has to go up with
 // every upload: any other shape could give a lower one, or one already used.
 require(Regex("""\d{1,2}\.\d{1,2}\.\d{1,2}""").matches(appVersion)) {
-    "opencutVersion must be three numbers up to 99, as in 0.10.1: $appVersion"
+    "gumeVersion must be three numbers up to 99, as in 0.10.1: $appVersion"
 }
 
 // Both from gradle.properties, the one place to rename the app.
-val appName = property("opencutAppName") as String
-val appId = property("opencutAppId") as String
+val appName = property("gumeAppName") as String
+val appId = property("gumeAppId") as String
 // It names folders in the gallery too.
 require(appName.isNotBlank() && appName.none { it in "/\\:*?\"<>|" } && !appName.startsWith(".")) {
-    "opencutAppName can't be a folder name: $appName"
+    "gumeAppName can't be a folder name: $appName"
 }
 
 // The exact source of the FFmpeg inside, which its licence asks us to point to.
@@ -32,10 +32,10 @@ val ffmpegSource = (JsonSlurper().parse(rootProject.file("../../crates/media/set
 val keyFile = rootProject.file("keystore.properties")
 val keyProperties = Properties().apply { if (keyFile.exists()) keyFile.inputStream().use(::load) }
 val releaseKey = mapOf(
-    "storeFile" to "OPENCUT_KEYSTORE",
-    "storePassword" to "OPENCUT_KEYSTORE_PASSWORD",
-    "keyAlias" to "OPENCUT_KEY_ALIAS",
-    "keyPassword" to "OPENCUT_KEY_PASSWORD",
+    "storeFile" to "GUME_KEYSTORE",
+    "storePassword" to "GUME_KEYSTORE_PASSWORD",
+    "keyAlias" to "GUME_KEY_ALIAS",
+    "keyPassword" to "GUME_KEY_PASSWORD",
 ).mapValues { (name, variable) ->
     System.getenv(variable)?.takeIf { it.isNotEmpty() } ?: keyProperties.getProperty(name).orEmpty()
 }
@@ -48,8 +48,8 @@ require(hasReleaseKey || releaseKey.values.all { it.isEmpty() }) {
 // Play compresses what it sends by itself; an APK handed out as a file doesn't.
 val forPlay = gradle.startParameter.taskNames.any { it.contains("bundle", ignoreCase = true) }
 // Only for the store until the shrunk app has been tried on a phone. To make
-// an APK to try: -PopencutShrink=true
-val shrink = forPlay || findProperty("opencutShrink") == "true"
+// an APK to try: -PgumeShrink=true
+val shrink = forPlay || findProperty("gumeShrink") == "true"
 
 android {
     // Not the id in the store: the engine's JNI names have it, so it stays in a rename.
@@ -73,8 +73,8 @@ android {
         versionName = appVersion
         versionCode = appVersion.split(".").fold(0) { code, part -> code * 100 + part.toInt() }
         resValue("string", "app_name", "\"" + appName.replace("\\", "\\\\").replace("'", "\\'") + "\"")
-        buildConfigField("String", "PRIVACY_URL", "\"${property("opencutPrivacyUrl")}\"")
-        buildConfigField("String", "SOURCE_URL", "\"${property("opencutSourceUrl")}\"")
+        buildConfigField("String", "PRIVACY_URL", "\"${property("gumePrivacyUrl")}\"")
+        buildConfigField("String", "SOURCE_URL", "\"${property("gumeSourceUrl")}\"")
         buildConfigField("String", "FFMPEG_SOURCE", "\"$ffmpegSource\"")
         // Play sends each phone only its own. x86_64 is for emulators and Chromebooks.
         ndk {
@@ -150,7 +150,7 @@ gradle.taskGraph.whenReady {
     if (!hasReleaseKey && hasTask(":app:signReleaseBundle")) {
         throw GradleException(
             "A bundle for Google Play needs the release key. Set " +
-                "OPENCUT_KEYSTORE, OPENCUT_KEYSTORE_PASSWORD, OPENCUT_KEY_ALIAS and OPENCUT_KEY_PASSWORD, or put " +
+                "GUME_KEYSTORE, GUME_KEYSTORE_PASSWORD, GUME_KEY_ALIAS and GUME_KEY_PASSWORD, or put " +
                 "storeFile, storePassword, keyAlias and keyPassword in ${keyFile.path}. " +
                 "To try the bundle without a key: ./gradlew :app:packageReleaseBundle",
         )

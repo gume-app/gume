@@ -231,7 +231,7 @@ fn read_files(command: &Command) -> Result<Files, Problem> {
         "replace_media" if command.has("path") => media(),
         "open" => match project_file::load(&path()?) {
             Ok(loaded) => Ok(Files::Project(Box::new(loaded))),
-            Err(error) if error.contains("newer OpenCut") => Err(problem("newer_project", error)),
+            Err(error) if error.contains("newer Gume") => Err(problem("newer_project", error)),
             Err(error) => Err(problem("cannot_open", error)),
         },
         "import_srt" => {

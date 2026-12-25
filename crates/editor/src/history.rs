@@ -259,7 +259,7 @@ mod tests {
         // Back in place, it goes on as the same step.
         assert!(session.asks("a", "more"));
         assert_eq!(session.undo(), "mine");
-        assert_eq!(session.undo(), "Welcome to OpenCut.");
+        assert_eq!(session.undo(), "Welcome to Gume.");
     }
 
     #[test]
@@ -270,11 +270,11 @@ mod tests {
         assert!(session.asks("a", "late captions"));
         assert_eq!(session.undo(), "mine");
         assert_eq!(session.undo(), "cut");
-        assert_eq!(session.undo(), "Welcome to OpenCut.");
+        assert_eq!(session.undo(), "Welcome to Gume.");
 
         // Not even when the request had changed nothing before it.
         let mut session = Session::new();
-        assert!(session.asks("a", "Welcome to OpenCut."));
+        assert!(session.asks("a", "Welcome to Gume."));
         session.types("mine");
         assert!(session.asks("a", "late captions"));
         assert_eq!(session.undo(), "mine");
@@ -321,7 +321,7 @@ mod tests {
         assert!(session.asks("a", "mine"));
         assert_eq!(session.undo(), "cut");
         assert!(session.asks("a", "late captions"));
-        assert_eq!(session.undo(), "Welcome to OpenCut.");
+        assert_eq!(session.undo(), "Welcome to Gume.");
         assert!(!session.asks("a", "more"));
 
         let mut session = Session::new();
@@ -341,7 +341,7 @@ mod tests {
         assert!(session.asks("a", "mine"));
         session.clicks();
         assert_eq!(session.undo(), "cut");
-        assert_eq!(session.undo(), "Welcome to OpenCut.");
+        assert_eq!(session.undo(), "Welcome to Gume.");
         assert!(!session.asks("a", "late captions"));
     }
 
@@ -352,7 +352,7 @@ mod tests {
         assert_eq!(session.undo(), "one");
         assert!(!session.asks("b", "four"));
         assert!(session.asks("a", "five"));
-        assert_eq!(session.undo(), "Welcome to OpenCut.");
+        assert_eq!(session.undo(), "Welcome to Gume.");
     }
 
     #[test]

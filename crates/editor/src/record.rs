@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn what_fit_on_a_full_disk_is_kept() {
-        let path = std::env::temp_dir().join(format!("opencut-rescue-{}.wav", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gume-rescue-{}.wav", std::process::id()));
         let mut wav = WavWriter::create(&path, 48_000, 2).unwrap();
         for _ in 0..480 {
             wav.write(&[0.5; 200]).unwrap();
@@ -101,7 +101,7 @@ mod tests {
 
     #[test]
     fn writes_a_wav_that_reads_back() {
-        let path = std::env::temp_dir().join(format!("opencut-wav-{}.wav", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gume-wav-{}.wav", std::process::id()));
         let mut wav = WavWriter::create(&path, 44_100, 1).unwrap();
         wav.write(&vec![0.5; 44_100]).unwrap();
         wav.finish().unwrap();

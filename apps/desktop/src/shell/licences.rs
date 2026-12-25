@@ -35,7 +35,7 @@ impl Shell {
         let content = div()
             .flex()
             .flex_col()
-            .child(small("OpenCut is open source, under the MIT licence. FFmpeg's licence is in the app's FFmpeg folder."))
+            .child(small("Gume is open source, under the MIT licence. FFmpeg's licence is in the app's FFmpeg folder."))
             .children(LICENCES.map(|(id, name, about, licence)| {
                 Section::new(id, name).closed().child(small(about)).child(small(licence))
             }));

@@ -1,15 +1,15 @@
 #!/bin/sh
-# Installs OpenCut for the current user (no administrator rights), with a
-# menu entry and .opencut projects opening in it.
+# Installs Gume for the current user (no administrator rights), with a
+# menu entry and .gume projects opening in it.
 #   ./install.sh              install or update
 #   ./install.sh --uninstall  remove (projects and settings stay)
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
-app="$data/opencut-app"
-entry="$data/applications/app.opencut.OpenCut.desktop"
-mime="$data/mime/packages/opencut.xml"
+app="$data/gume-app"
+entry="$data/applications/io.github.gumeapp.Gume.desktop"
+mime="$data/mime/packages/gume.xml"
 
 refresh() {
   command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q "$data/applications" || true
@@ -20,7 +20,7 @@ if [ "${1:-}" = "--uninstall" ]; then
   rm -rf "$app"
   rm -f "$entry" "$mime"
   refresh
-  echo "OpenCut was removed."
+  echo "Gume was removed."
   exit 0
 fi
 
@@ -34,7 +34,10 @@ rm -rf "$app.new"
 cp -R "$here" "$app.new"
 rm -rf "$app"
 mv "$app.new" "$app"
-sed "s|@DIR@|$app|g" "$here/app.opencut.OpenCut.desktop" > "$entry"
-cp "$here/opencut.xml" "$mime"
+sed "s|@DIR@|$app|g" "$here/io.github.gumeapp.Gume.desktop" > "$entry"
+cp "$here/gume.xml" "$mime"
+# The app's old name, which this takes the place of. Its data stays.
+rm -rf "$data/opencut-app"
+rm -f "$data/applications/app.opencut.OpenCut.desktop" "$data/mime/packages/opencut.xml"
 refresh
-echo "OpenCut is installed: look for it in the applications menu."
+echo "Gume is installed: look for it in the applications menu."

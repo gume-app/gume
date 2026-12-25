@@ -74,7 +74,7 @@ fun AboutScreen(onClose: () -> Unit) {
     }
     val licences = listOf(
         // The project this app comes from: it stays under any other name.
-        Licence("OpenCut", "MIT", "OpenCut-LICENSE.txt"),
+        Licence("Gume", "MIT", "Gume-LICENSE.txt"),
         Licence("FFmpeg", "LGPL 2.1+", "FFmpeg-LICENSE.txt"),
         Licence(stringResource(R.string.about_rust), stringResource(R.string.about_others), "Rust-libraries.txt"),
         Licence("AndroidX, Jetpack Compose, Kotlin", "Apache 2.0", APACHE),

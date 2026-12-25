@@ -69,7 +69,7 @@ impl Project {
         let extension = output.format.extension();
         let name = match &self.file {
             Some(_) => format!("{}.{extension}", self.name()),
-            None => format!("OpenCut export.{extension}"),
+            None => format!("Gume export.{extension}"),
         };
         let chosen = cx.prompt_for_new_path(&directory, Some(&name));
         let generation = self.generation;
@@ -97,6 +97,10 @@ impl Project {
     fn start_export(&mut self, path: PathBuf, output: OutputOptions, cx: &mut Context<Self>) {
         if self.uses_file(&path) {
             return self.say(FILE_IN_USE, cx);
+        }
+        // An assistant may have begun one while the person chose the name.
+        if self.export.is_some() {
+            return self.say("Not exported: another export is still being written. Try again after it", cx);
         }
         self.write_file(path, output, self.export_options, Box::new(|_, _, _| {}), cx);
     }

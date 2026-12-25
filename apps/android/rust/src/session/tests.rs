@@ -181,8 +181,8 @@ fn mistakes_are_told_and_change_nothing() {
         (json!({"op": "merge_selected"}), "nothing_to_join"),
         (json!({"op": "apply_template", "template": "Karaoke"}), "no_captions"),
         (json!({"op": "import", "path": "/nowhere.mp4"}), "cannot_read"),
-        (json!({"op": "open", "path": "/nowhere.opencut"}), "cannot_open"),
-        (json!({"op": "save", "path": "/proc/nowhere/a.opencut"}), "cannot_save"),
+        (json!({"op": "open", "path": "/nowhere.gume"}), "cannot_open"),
+        (json!({"op": "save", "path": "/proc/nowhere/a.gume"}), "cannot_save"),
         (json!({"op": "captions", "source": "777"}), "no_clip"),
         (json!({"op": "export", "path": fixture("rgb-3s.mp4")}), "cannot_save"),
         (json!({"op": "cancel", "job": "nope"}), "bad_command"),
@@ -1168,7 +1168,7 @@ fn a_reopened_project_keeps_every_setting() {
     ] {
         app.run(command);
     }
-    let file = Scratch::new("kept.opencut");
+    let file = Scratch::new("kept.gume");
     let saved = app.run(json!({"op": "save", "path": file.text()}));
     assert_eq!(saved["dirty"], false);
     let other = App::default();
@@ -1187,7 +1187,7 @@ fn a_lost_file_can_be_found_again() {
     std::fs::copy(fixture("rgb-3s.mp4"), &moving.0).unwrap();
     let app = App::default();
     app.run(json!({"op": "import", "path": moving.text(), "target": "main"}));
-    let file = Scratch::new("lost.opencut");
+    let file = Scratch::new("lost.gume");
     app.run(json!({"op": "save", "path": file.text()}));
     std::fs::remove_file(&moving.0).unwrap();
     let state = app.run(json!({"op": "open", "path": file.text()}));

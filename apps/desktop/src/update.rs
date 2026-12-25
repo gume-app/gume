@@ -1,4 +1,4 @@
-//! Tells you when a newer OpenCut is out: at startup the app asks GitHub
+//! Tells you when a newer Gume is out: at startup the app asks GitHub
 //! for this repository's releases and compares the newest `desktop-v*` tag
 //! with its own version. Nothing is downloaded or installed by itself; the
 //! banner links to the installer for this platform.
@@ -6,10 +6,10 @@
 use serde::Deserialize;
 
 /// This build's version, from the release tag (see build.rs).
-pub(crate) const VERSION: &str = env!("OPENCUT_VERSION");
+pub(crate) const VERSION: &str = env!("GUME_VERSION");
 
 /// Where releases are published.
-const RELEASES_API: &str = "https://api.github.com/repos/St3rbenK/OpenCut/releases?per_page=30";
+const RELEASES_API: &str = "https://api.github.com/repos/gume-app/gume/releases?per_page=30";
 const TAG_PREFIX: &str = "desktop-v";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -92,7 +92,7 @@ pub(crate) fn check() -> Option<Update> {
     }
     let mut response = ureq::get(RELEASES_API)
         .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", "OpenCut-Desktop")
+        .header("User-Agent", "Gume-Desktop")
         .call()
         .ok()?;
     let json = response.body_mut().read_to_string().ok()?;
@@ -106,10 +106,10 @@ mod tests {
     const RELEASES: &str = r#"[
         {"tag_name": "ffmpeg-8.1.3-2", "html_url": "https://x/ffmpeg", "draft": false, "assets": []},
         {"tag_name": "desktop-v0.10.0", "html_url": "https://x/0.10.0", "draft": false, "assets": [
-            {"name": "OpenCut-0.10.0-macos-universal.dmg", "browser_download_url": "https://x/a.dmg"},
-            {"name": "OpenCut-0.10.0-windows-x86_64-setup.exe", "browser_download_url": "https://x/a.exe"},
-            {"name": "OpenCut-0.10.0-windows-x86_64.zip", "browser_download_url": "https://x/a.zip"},
-            {"name": "OpenCut-0.10.0-linux-x86_64.tar.gz", "browser_download_url": "https://x/a.tar.gz"}
+            {"name": "Gume-0.10.0-macos-universal.dmg", "browser_download_url": "https://x/a.dmg"},
+            {"name": "Gume-0.10.0-windows-x86_64-setup.exe", "browser_download_url": "https://x/a.exe"},
+            {"name": "Gume-0.10.0-windows-x86_64.zip", "browser_download_url": "https://x/a.zip"},
+            {"name": "Gume-0.10.0-linux-x86_64.tar.gz", "browser_download_url": "https://x/a.tar.gz"}
         ]},
         {"tag_name": "desktop-v0.9.0", "html_url": "https://x/0.9.0", "draft": false, "assets": []},
         {"tag_name": "desktop-v0.11.0", "html_url": "https://x/0.11.0", "draft": true, "assets": []},
@@ -147,7 +147,7 @@ mod tests {
     #[ignore]
     fn asks_github() {
         let mut response = ureq::get(RELEASES_API)
-            .header("User-Agent", "OpenCut-Desktop")
+            .header("User-Agent", "Gume-Desktop")
             .call()
             .unwrap();
         let json = response.body_mut().read_to_string().unwrap();

@@ -10,21 +10,21 @@ podem mudar um pouco na tela. **(Só você)** marca o que ninguém pode fazer no
 | **Android 16 (API 36)**. Desde 31/08/2026 um app novo só é aceito se mirar a API 36; a prorrogação ia até 01/11/2026 ([regra](https://support.google.com/googleplay/android-developer/answer/11926878)). O app mira a 35 | Programação, com o seu OK para baixar uma versão nova do AGP, a ferramenta que monta o app: ele está na 8.7.3 e a API 36 pede no mínimo a [8.9.1](https://developer.android.com/build/releases/about-agp). O SDK 36 já está neste computador, e o Gradle atual (8.11.1) serve. Depois, testar de novo as bordas da tela, o gesto de voltar e telas grandes |
 | **Páginas de memória de 16 KB**, exigidas de quem mira o Android 15 ou mais ([regra](https://developer.android.com/guide/practices/page-sizes)). As do FFmpeg foram recompiladas em 24/12/2026 e passam na conferência | Testar num aparelho: abrir, ver e exportar vídeos. O pacote não é montado com bibliotecas antigas |
 | **Nome** | **(Só você)** |
-| **Ícone próprio**. O atual é o logotipo do OpenCut original e não pode ir à loja com outro nome ([regra](https://support.google.com/googleplay/android-developer/answer/9888374)) | Desenhar outro; você aprova |
+| **Ícone próprio**. O atual é o logotipo do Gume original e não pode ir à loja com outro nome ([regra](https://support.google.com/googleplay/android-developer/answer/9888374)) | Desenhar outro; você aprova |
 | **Política de privacidade publicada** (`site/privacidade-android.html`). O app já leva a ela, em Sobre | Você autoriza publicar |
 | **Código-fonte do FFmpeg publicado** junto do app, que a licença dele pede | Você autoriza publicar, veja [licencas.md](licencas.md) |
-| **Teste do app reduzido pelo R8**, que só o pacote da loja usa e nunca foi aberto num aparelho | Programação, com `-PopencutShrink=true` |
+| **Teste do app reduzido pelo R8**, que só o pacote da loja usa e nunca foi aberto num aparelho | Programação, com `-PgumeShrink=true` |
 | **Capturas de tela** | Depois do nome e do ícone, veja [listing.md](listing.md) |
 
 ## 1. Decisões suas
 
-1. **Nome.** O OpenCut original já anuncia um app de celular; usar o mesmo nome e ícone convida uma recusa ou reclamação.
+1. **Nome.** O Gume original já anuncia um app de celular; usar o mesmo nome e ícone convida uma recusa ou reclamação.
    Procure o nome escolhido na Play Store e no INPI. Até 13 letras cabe com ": Editor de vídeo".
 2. **Nome do pacote** (`applicationId`), por exemplo `br.com.seunome.editor`. **É para sempre**: não muda nem se reaproveita depois
    ([9859152](https://support.google.com/googleplay/android-developer/answer/9859152)). Evite `app.opencut.android`: sugere o domínio do projeto original.
 3. **E-mail de contato**, que fica público.
 
-Os dois primeiros ficam em `apps/android/gradle.properties` (`opencutAppName` e `opencutAppId`). O resto da troca está no fim desta página.
+Os dois primeiros ficam em `apps/android/gradle.properties` (`gumeAppName` e `gumeAppId`). O resto da troca está no fim desta página.
 
 ## 2. Conta **(Só você)**
 
@@ -48,7 +48,7 @@ A conta de organização é indicada a empresas e exige número D-U-N-S, gratuit
 ## 3. Criar o app **(Só você)**
 
 1. **Criar app**.
-2. Nome do app; **nome do pacote**, igual ao `opencutAppId`; idioma padrão: Português (Brasil).
+2. Nome do app; **nome do pacote**, igual ao `gumeAppId`; idioma padrão: Português (Brasil).
 3. **App**, não jogo. **Sem custo financeiro**.
 4. E-mail de contato.
 5. Leia e aceite as declarações: políticas do programa, leis de exportação dos EUA e os termos da assinatura de apps.
@@ -89,7 +89,7 @@ O app novo vai como **AAB**, não APK. Abra um terminal na pasta do projeto e co
 
 ```sh
 export JAVA_HOME=~/Android/jdk17 ANDROID_HOME=~/Android/Sdk ANDROID_NDK_HOME=~/Android/Sdk/ndk/27.3.13750724
-OPENCUT_VERSION=0.10.1 SKIP_NATIVE=1 apps/android/build-android.sh bundle
+GUME_VERSION=0.10.1 SKIP_NATIVE=1 apps/android/build-android.sh bundle
 ```
 
 Ele monta o pacote, confere as páginas de 16 KB e mostra onde ficou o arquivo. Sem a chave, para com um aviso, de propósito.
@@ -177,7 +177,7 @@ Google para a verificação de identidade nas páginas lidas.
 
 ## Trocar o nome: a lista
 
-Automático, por `opencutAppName` e `opencutAppId`: nome sob o ícone, nome nas telas inicial e Sobre, nome dos arquivos exportados,
+Automático, por `gumeAppName` e `gumeAppId`: nome sob o ícone, nome nas telas inicial e Sobre, nome dos arquivos exportados,
 pastas `Movies/`, `Pictures/` e `Music/`, e o pacote na loja. O build recusa um nome que não sirva para pasta.
 
 À mão:
@@ -185,13 +185,13 @@ pastas `Movies/`, `Pictures/` e `Music/`, e o pacote na loja. O build recusa um 
 - [ ] Ícone: `res/drawable/ic_launcher_foreground.xml` e `ic_launcher_background.xml`; depois `store/art.py`
 - [ ] Capturas de tela
 - [ ] `site/privacidade-android.html`: título, os dois cabeçalhos e as aberturas. O Google exige nela o nome do app ou do desenvolvedor da loja; `check-listing.py` acusa se faltar
-- [ ] `opencutPrivacyUrl` e `opencutSourceUrl`, no mesmo `gradle.properties`, se o site ou o repositório mudarem de endereço
-- [ ] Vídeos já exportados continuam em `Movies/OpenCut`; os novos vão para a pasta nova
-- [ ] Página do projeto (`site/index.html`), os README e o nome do APK em `.github/workflows/desktop-release.yml`, se o app sair da marca OpenCut também lá
+- [ ] `gumePrivacyUrl` e `gumeSourceUrl`, no mesmo `gradle.properties`, se o site ou o repositório mudarem de endereço
+- [ ] Vídeos já exportados continuam em `Movies/Gume`; os novos vão para a pasta nova
+- [ ] Página do projeto (`site/index.html`), os README e o nome do APK em `.github/workflows/desktop-release.yml`, se o app sair da marca Gume também lá
 
 Deixe como está, pois ninguém vê ou quebraria algo:
 
-- `namespace`, pacote Kotlin `app.opencut.android` e `libopencut.so`: a ligação com o motor Rust depende deles
-- `.opencut` e `opencut-project` nos projetos salvos: mudar impediria abrir os antigos e os do computador
-- `Theme.OpenCut`, nomes de crates e variáveis `OPENCUT_*`
-- **O aviso "Copyright 2026 OpenCut" da licença MIT, também em Sobre: é obrigatório manter**
+- `namespace`, pacote Kotlin `app.opencut.android` e `libgume.so`: a ligação com o motor Rust depende deles
+- `.gume` e `gume-project` nos projetos salvos: mudar impediria abrir os antigos e os do computador
+- `Theme.Gume`, nomes de crates e variáveis `GUME_*`
+- **O aviso "Copyright 2026 Gume" da licença MIT, também em Sobre: é obrigatório manter**

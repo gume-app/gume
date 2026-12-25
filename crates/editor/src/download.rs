@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn only_the_right_file_is_kept() {
-        let folder = std::env::temp_dir().join(format!("opencut-download-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("gume-download-{}", std::process::id()));
         let path = folder.join("model.bin");
         let model = abc();
         let (go, stop) = (AtomicBool::new(false), AtomicBool::new(true));
@@ -216,7 +216,7 @@ mod tests {
     }
     #[test]
     fn a_cancelled_download_leaves_at_once_and_alone() {
-        let folder = std::env::temp_dir().join(format!("opencut-downloads-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("gume-downloads-{}", std::process::id()));
         let path = folder.join("model.bin");
         let (model, stop) = (abc(), AtomicBool::new(false));
         let (first, first_pieces) = flume::unbounded();
@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn only_abandoned_leftovers_are_cleared() {
-        let folder = std::env::temp_dir().join(format!("opencut-leftovers-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("gume-leftovers-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let hours_ago = std::time::SystemTime::now() - Duration::from_secs(7200);
         for (name, old) in [("model.part", true), ("model.7-0.part", true), ("model.8-0.part", false), ("other.part", true)] {
@@ -270,7 +270,7 @@ mod tests {
     fn it_comes_from_a_server() {
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let model = ModelFile { url: format!("http://{}/model", server.local_addr().unwrap()), ..abc() };
-        let folder = std::env::temp_dir().join(format!("opencut-server-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("gume-server-{}", std::process::id()));
         let path = folder.join("model.bin");
         let go = AtomicBool::new(false);
         let answer = |answer: &[u8]| {

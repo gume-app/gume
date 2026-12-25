@@ -292,7 +292,7 @@ impl Call {
     }
 
     fn takes_time_out(&self) -> bool {
-        self.edits() && matches!(self, Self::CutPauses(_) | Self::RemoveRanges(_))
+        self.edits() && matches!(self, Self::CutPauses(_) | Self::RemoveRanges(_) | Self::UndoRequest(_))
     }
 }
 
@@ -462,13 +462,6 @@ pub(crate) struct Errand {
 pub(crate) struct Outcome {
     errand: Errand,
     done: Answered<Done>,
-}
-
-impl Outcome {
-    /// Whether finishing it would change the project.
-    pub(crate) fn edits(&self) -> bool {
-        matches!(self.done, Ok(Done::Edit(_) | Done::Undo))
-    }
 }
 
 enum Done {
@@ -1087,7 +1080,7 @@ fn may_edit(project: &Project, call: &Call) -> Answered<()> {
         return refuse("busy", "The person is recording a voice-over. Try again when they are done.");
     }
     match project.cuts_must_wait().filter(|_| call.takes_time_out()) {
-        Some(_) => refuse("busy", "Captions are being made, and a cut now would put them out of place. Wait for them."),
+        Some(_) => refuse("busy", "Captions are being made, and this could put them out of place. Wait for them."),
         None => Ok(()),
     }
 }

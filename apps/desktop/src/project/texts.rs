@@ -54,7 +54,7 @@ impl Project {
     /// all of them when none is selected.
     pub(crate) fn apply_template(&mut self, template: CaptionTemplate, cx: &mut Context<Self>) {
         if self.captions.captions().is_empty() {
-            return self.say("Add captions first, or let OpenCut write them", cx);
+            return self.say("Add captions first, or let Gume write them", cx);
         }
         self.edit(cx, |project| {
             let selected = project.selected();

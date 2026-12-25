@@ -25,10 +25,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.event.inputs.tag }}
-      IDENTITY: ${{ vars.STORE_IDENTITY || 'OpenCutTest' }}
-      PUBLISHER: ${{ vars.STORE_PUBLISHER || 'CN=OpenCut Test' }}
-      PUBLISHER_DISPLAY: ${{ vars.STORE_PUBLISHER_DISPLAY || 'OpenCut Test' }}
-      DISPLAY_NAME: ${{ vars.STORE_DISPLAY || 'OpenCut' }}
+      IDENTITY: ${{ vars.STORE_IDENTITY || 'GumeTest' }}
+      PUBLISHER: ${{ vars.STORE_PUBLISHER || 'CN=Gume Test' }}
+      PUBLISHER_DISPLAY: ${{ vars.STORE_PUBLISHER_DISPLAY || 'Gume Test' }}
+      DISPLAY_NAME: ${{ vars.STORE_DISPLAY || 'Gume' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -46,7 +46,7 @@ jobs:
 
       - name: Pack
         run: |
-          apps\desktop\packaging\windows\store\build.ps1 -App build\OpenCut -Version $env:VERSION -Out dist `
+          apps\desktop\packaging\windows\store\build.ps1 -App build\Gume -Version $env:VERSION -Out dist `
             -Identity $env:IDENTITY -Publisher $env:PUBLISHER -PublisherDisplay $env:PUBLISHER_DISPLAY -Display $env:DISPLAY_NAME
 
       - uses: actions/upload-artifact@v4
@@ -78,7 +78,7 @@ jobs:
           $picture = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
           [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
           $picture.Save("$PWD\started.png")
-          $running = Get-Process OpenCut -ErrorAction SilentlyContinue
+          $running = Get-Process Gume -ErrorAction SilentlyContinue
           if (-not $running) { throw "The app closed right after starting" }
           "Running from $($running.Path)"
           $running | Stop-Process

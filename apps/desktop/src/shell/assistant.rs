@@ -63,6 +63,7 @@ impl Shell {
         let colors = theme.colors;
         let link = self.link.read(cx);
         let (on, trouble, connected) = (link.is_on(), link.trouble.clone(), link.connected.clone());
+        let refused = link.refused().len();
         let helper = connect::helper();
         let small = |text: SharedString| div().text_xs().text_color(colors.muted_foreground).child(text);
         let turned = self.link.clone();
@@ -135,6 +136,24 @@ impl Shell {
                 None => "Waiting for the assistant…".into(),
             };
             content = content.child(div().text_sm().font_weight(FontWeight::MEDIUM).child(status));
+            if refused > 0 {
+                content = content.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_4()
+                        .child(small("You didn't allow an assistant that asked.".into()).flex_1().min_w_0())
+                        .child(
+                            Button::new("assistant-ask-again", "Ask me again")
+                                .size(ButtonSize::Small)
+                                .variant(ButtonVariant::Ghost)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.with_link(cx, |link, cx| link.forget_refused(cx))
+                                })),
+                        ),
+                );
+            }
         }
         content = content.child(small(PRIVACY.into()));
         let shell = cx.entity();
@@ -149,7 +168,10 @@ impl Shell {
     /// "May it edit?", while a call waits for the answer.
     pub(super) fn assistant_question(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let client = self.link.read(cx).asking.clone()?;
-        let says = if client.is_empty() { "It didn't say its name.".into() } else { format!("It says it is “{client}”.") };
+        let says = if client.is_empty() { "It didn't say its name.".into() } else { {
+            // Its name can't end the quotes and go on in our words.
+            format!("It says it is “{}”.", client.replace(['“', '”', '„', '‟', '"', '«', '»'], "'"))
+        } };
         let muted = window.theme().colors.muted_foreground;
         let content = div()
             .flex()
@@ -218,14 +240,19 @@ impl Shell {
                         .gap_2()
                         .child(icon_view(Icon::Bot, 15., colors.muted_foreground))
                         .child(one_line(card.client.clone()).flex_1().text_sm().font_weight(FontWeight::SEMIBOLD))
-                        .child(Button::icon("assistant-hide", Icon::X, "Hide").size(ButtonSize::IconSmall).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.with_link(cx, |link, cx| {
-                                    link.card = None;
-                                    cx.notify();
-                                })
-                            }),
-                        )),
+                        // Stopped, this is the only place to let it go on.
+                        .when(!stopped, |row| {
+                            row.child(
+                                Button::icon("assistant-hide", Icon::X, "Hide").size(ButtonSize::IconSmall).on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.with_link(cx, |link, cx| {
+                                            link.card = None;
+                                            cx.notify();
+                                        })
+                                    }),
+                                ),
+                            )
+                        }),
                 )
                 .child(one_line(format!("“{}”", card.request)).text_color(colors.muted_foreground))
                 .child(div().child(said))

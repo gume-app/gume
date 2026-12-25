@@ -504,12 +504,12 @@ mod tests {
 
     /// Downloads the fast model (82 MB) and transcribes a speech clip, so
     /// it only runs on request:
-    /// `OPENCUT_SPEECH_FIXTURE=clip.mp4 cargo test -- --ignored transcribes`.
+    /// `GUME_SPEECH_FIXTURE=clip.mp4 cargo test -- --ignored transcribes`.
     #[test]
     #[ignore]
     fn transcribes_speech_from_the_timeline() {
-        let Some(path) = std::env::var_os("OPENCUT_SPEECH_FIXTURE").map(PathBuf::from) else {
-            panic!("set OPENCUT_SPEECH_FIXTURE to a video or audio file with speech");
+        let Some(path) = std::env::var_os("GUME_SPEECH_FIXTURE").map(PathBuf::from) else {
+            panic!("set GUME_SPEECH_FIXTURE to a video or audio file with speech");
         };
         let info = media::probe(&path).unwrap();
         let duration = info.duration;
@@ -534,8 +534,8 @@ mod tests {
         let events = spawn(
             plan,
             duration,
-            // OPENCUT_SPEECH_QUALITY=better tries the larger model.
-            if std::env::var("OPENCUT_SPEECH_QUALITY").as_deref() == Ok("better") {
+            // GUME_SPEECH_QUALITY=better tries the larger model.
+            if std::env::var("GUME_SPEECH_QUALITY").as_deref() == Ok("better") {
                 Quality::Better
             } else {
                 Quality::Fast
@@ -566,8 +566,8 @@ mod tests {
     #[ignore]
     fn transcribes_one_track_in_timeline_time() {
         use crate::video_track::{CaptionSource, LaneKind, VideoTrack};
-        let Some(speech) = std::env::var_os("OPENCUT_SPEECH_FIXTURE").map(PathBuf::from) else {
-            panic!("set OPENCUT_SPEECH_FIXTURE to a video or audio file with speech");
+        let Some(speech) = std::env::var_os("GUME_SPEECH_FIXTURE").map(PathBuf::from) else {
+            panic!("set GUME_SPEECH_FIXTURE to a video or audio file with speech");
         };
         let tone = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../media/tests/fixtures/rgb-3s.mp4");

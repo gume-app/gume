@@ -218,7 +218,10 @@ impl Assistant {
         let id = format!("{}-{}", kind.name(), self.first_job + self.begun_jobs);
         self.jobs.push(Job { id: id.clone(), kind, cancel, end: None });
         if self.jobs.len() > REMEMBERED {
-            self.jobs.remove(0);
+            // One still running has to be found, to be followed and stopped.
+            if let Some(oldest) = self.jobs.iter().position(|job| job.end.is_some()) {
+                self.jobs.remove(oldest);
+            }
         }
         id
     }
@@ -366,7 +369,14 @@ impl Assistant {
         wanted: Wanted,
         heard: Option<Result<Vec<Cue>, String>>,
     ) -> (Answered<Value>, Option<EditState>) {
-        let (end, state) = match self.place(project, wanted, heard) {
+        // Heard to the end just before it was stopped.
+        let running = self.jobs.iter().rev().find(|job| job.kind == Kind::Captions && job.end.is_none());
+        let cancelled = running.is_some_and(|job| job.cancel.load(Ordering::SeqCst));
+        let placed = match heard {
+            Some(Ok(_)) if cancelled => refuse("cancelled", "It was cancelled. No captions were made."),
+            heard => self.place(project, wanted, heard),
+        };
+        let (end, state) = match placed {
             Ok((answer, state)) => (Ok(answer), state),
             Err(error) => (Err(error), None),
         };

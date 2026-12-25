@@ -1,6 +1,6 @@
 [package]
-name = "opencut-editor"
-description = "OpenCut's editing engine: timeline, mixer, compositor, export, captions"
+name = "gume-editor"
+description = "Gume's editing engine: timeline, mixer, compositor, export, captions"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ name = "editor"
 path = "src/lib.rs"
 
 [dependencies]
-media = { package = "opencut-media", path = "../media" }
+media = { package = "gume-media", path = "../media" }
 ab_glyph = "0.2"
 flume = "0.11"
 rten = { version = "0.28", default-features = false, features = ["onnx_format"] }

@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>OpenCut</string>
+  <string>Gume</string>
   <key>CFBundleDisplayName</key>
-  <string>OpenCut</string>
+  <string>Gume</string>
   <key>CFBundleIdentifier</key>
-  <string>app.opencut.desktop</string>
+  <string>io.github.gumeapp.gume</string>
   <key>CFBundleExecutable</key>
-  <string>opencut-desktop</string>
+  <string>gume-desktop</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -21,7 +21,7 @@
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>OpenCut records your voice-over with the microphone.</string>
+  <string>Gume records your voice-over with the microphone.</string>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
   <key>CFBundleIconFile</key>
@@ -30,13 +30,14 @@
   <array>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>OpenCut project</string>
+      <string>Gume project</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
       <string>Owner</string>
       <key>CFBundleTypeExtensions</key>
       <array>
+        <string>gume</string>
         <string>opencut</string>
       </array>
       <key>CFBundleTypeIconFile</key>

@@ -1,16 +1,16 @@
-# OpenCut Desktop
+# Gume Desktop
 
 Built with [GPUI](https://www.gpui.rs).
 
 ## Projects and updates
 
-- **New / Open / Recent / Save** in the top bar (Cmd/Ctrl+N, O, S, Shift+S). Projects are `.opencut` files (readable JSON). Media are stored by absolute and project-relative path, so a folder moved with its media still opens; files that can't be found show *Missing — Locate…* in Media.
+- **New / Open / Recent / Save** in the top bar (Cmd/Ctrl+N, O, S, Shift+S). Projects are `.gume` files (readable JSON). Media are stored by absolute and project-relative path, so a folder moved with its media still opens; files that can't be found show *Missing — Locate…* in Media.
 - Unsaved work is autosaved every 30 s to the app data folder and offered back at the next launch. New/Open ask to save changes first.
 - At startup the app checks this repository's releases; when a newer `desktop-v*` exists, the top bar offers to download the installer for this platform.
 
 ## Installers
 
-The release workflow builds a macOS `.dmg` (drag OpenCut onto Applications) and a Windows `…-setup.exe` (Inno Setup, per-user install without admin rights, Start menu and desktop shortcuts, `.opencut` file association, English/Portuguese), plus portable `.zip`s. The app icon comes from `brand/marks/icon.svg`, rendered into `packaging/`.
+The release workflow builds a macOS `.dmg` (drag Gume onto Applications) and a Windows `…-setup.exe` (Inno Setup, per-user install without admin rights, Start menu and desktop shortcuts, `.gume` file association, English/Portuguese), plus portable `.zip`s. The app icon comes from `brand/marks/icon.svg`, rendered into `packaging/`.
 
 ## Editing
 
@@ -37,7 +37,7 @@ The timeline works like CapCut's:
 - **Text**: the Text tab adds a text, title or label at the playhead. Type its words in the inspector, style it like captions, and drag it in the preview to place it.
 - **Zoom**: the −/+ buttons or Cmd/Ctrl + scroll; the tracks scroll sideways.
 - **Undo / redo**: Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (or Ctrl+Y), also in the timeline toolbar. A drag or a burst of typing is one step.
-- **Auto captions** (Captions tab): choose what to *listen to*, like Kdenlive's speech-to-text: all tracks as you hear them, the main track, one overlay or audio track (heard even if muted), or the selected clip. Only captions in that stretch of the timeline are replaced. It transcribes the speech into timed captions with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this computer. Pick the spoken language (30 listed, or Auto) and a model: Faster (base, 82 MB), Better (small, 264 MB) or Best (medium, 539 MB). Each model knows every language; the models list has a Download button for the ones not on this computer yet. Models are downloaded once into the app data folder and checked by SHA-256. The result replaces the captions as one undoable step. The test that runs a real model is ignored by default: `OPENCUT_SPEECH_FIXTURE=clip.mp4 cargo test -p opencut-desktop -- --ignored transcribes`. Build it with `GGML_NATIVE=OFF` for binaries that run on other machines.
+- **Auto captions** (Captions tab): choose what to *listen to*, like Kdenlive's speech-to-text: all tracks as you hear them, the main track, one overlay or audio track (heard even if muted), or the selected clip. Only captions in that stretch of the timeline are replaced. It transcribes the speech into timed captions with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this computer. Pick the spoken language (30 listed, or Auto) and a model: Faster (base, 82 MB), Better (small, 264 MB) or Best (medium, 539 MB). Each model knows every language; the models list has a Download button for the ones not on this computer yet. Models are downloaded once into the app data folder and checked by SHA-256. The result replaces the captions as one undoable step. The test that runs a real model is ignored by default: `GUME_SPEECH_FIXTURE=clip.mp4 cargo test -p gume-desktop -- --ignored transcribes`. Build it with `GGML_NATIVE=OFF` for binaries that run on other machines.
 - **Export video** opens the export window: resolution (720p, 1080p, 2K, 4K or the video's own), frame rate, quality, and the expected file size. It renders the timeline to an MP4 with transitions, text and captions burned in: H.264 from the system encoder (VideoToolbox on macOS, Media Foundation on Windows) or, on Linux, Cisco's OpenH264, downloaded from Cisco on the first export and checked by SHA-256; falling back to MPEG-4 where there is none, and AAC sound. Size and frame rate follow the first clip, up to 1080p.
 
 ## Captions
@@ -74,7 +74,7 @@ The first build compiles GPUI from source and takes a while. The root `Cargo.loc
 
 ## Licences
 
-OpenCut is MIT. The project menu → *Licences* shows those of the background removal models (Apache 2.0), the font (OFL) and the icons (ISC); FFmpeg's (LGPL 2.1) is in the FFmpeg folder of each package.
+Gume is MIT. The project menu → *Licences* shows those of the background removal models (Apache 2.0), the font (OFL) and the icons (ISC); FFmpeg's (LGPL 2.1) is in the FFmpeg folder of each package.
 
 ## Platform requirements
 

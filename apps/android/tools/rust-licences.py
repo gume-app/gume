@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the licences of the Rust libraries inside libopencut.so, for the app's About screen.
+"""Writes the licences of the Rust libraries inside libgume.so, for the app's About screen.
 
     tools/rust-licences.py        # again whenever Cargo.lock changes
 
@@ -31,7 +31,7 @@ def texts(folder, licence):
 home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
 used = {}
 for target in TARGETS:
-    tree = ["cargo", "tree", "--offline", "--locked", "-p", "opencut-android", "--target", target, "-e", "normal", "--prefix", "none", "--format", "{p}|{l}"]
+    tree = ["cargo", "tree", "--offline", "--locked", "-p", "gume-android", "--target", target, "-e", "normal", "--prefix", "none", "--format", "{p}|{l}"]
     for line in subprocess.run(tree, cwd=ANDROID / "rust", check=True, stdout=subprocess.PIPE, text=True).stdout.splitlines():
         package, licence = line.removesuffix(" (*)").split("|")
         # With a path it is this repository's own.

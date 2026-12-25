@@ -1,6 +1,6 @@
-# OpenCut for Android
+# Gume for Android
 
-A CapCut-style editor for phones on the same Rust engine as the desktop app
+A video editor for phones on the same Rust engine as the desktop app
 (`crates/editor`, reached over JNI from `apps/android/rust`). The UI is
 Kotlin + Jetpack Compose.
 

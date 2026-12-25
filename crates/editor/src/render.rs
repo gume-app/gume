@@ -1169,7 +1169,7 @@ mod tests {
 
     /// A photo, left half red and right half blue, rendered 160x90.
     fn shot(name: &str, size: (u32, u32), change: impl FnOnce(&mut FrameSource)) -> impl Fn(usize, usize) -> [u8; 3] {
-        let path = std::env::temp_dir().join(format!("opencut-render-{}-{name}.png", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gume-render-{}-{name}.png", std::process::id()));
         image::RgbImage::from_fn(size.0, size.1, |x, _| image::Rgb(if x < size.0 / 2 { [255, 0, 0] } else { [0, 0, 255] }))
             .save(&path)
             .unwrap();
@@ -1272,7 +1272,7 @@ mod tests {
         }
     }
 
-    /// How long a 1080p frame takes: `cargo test --release -p opencut-editor
+    /// How long a 1080p frame takes: `cargo test --release -p gume-editor
     /// frame_times -- --ignored --nocapture`.
     #[test]
     #[ignore = "a measurement"]

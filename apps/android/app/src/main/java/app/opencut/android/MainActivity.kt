@@ -15,7 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import app.opencut.android.ui.OpenCutTheme
+import app.opencut.android.ui.GumeTheme
 import app.opencut.android.ui.Palette
 import java.io.File
 
@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         Engine.init(filesDir.absolutePath, BuildConfig.VERSION_NAME)
         setContent {
-            OpenCutTheme {
+            GumeTheme {
                 Surface(Modifier.fillMaxSize(), color = Palette.Background) { App() }
             }
         }

@@ -2492,11 +2492,70 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "12101ecc8225ea6d675bc70263074eab6169079621c2186fe0c66590b2df9681"
 
 [[package]]
+name = "gume-android"
+version = "0.8.0"
+dependencies = [
+ "flume",
+ "gume-editor",
+ "gume-media",
+ "jni",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gume-assistant"
 version = "0.8.0"
 dependencies = [
  "serde_json",
  "uds_windows",
+]
+
+[[package]]
+name = "gume-desktop"
+version = "0.8.0"
+dependencies = [
+ "cpal",
+ "flume",
+ "gpui",
+ "gume-editor",
+ "gume-media",
+ "image",
+ "serde",
+ "serde_json",
+ "uds_windows",
+ "unicode-segmentation",
+ "ureq",
+ "winresource",
+]
+
+[[package]]
+name = "gume-editor"
+version = "0.8.0"
+dependencies = [
+ "ab_glyph",
+ "bzip2",
+ "flume",
+ "gume-media",
+ "image",
+ "rten",
+ "rten-tensor",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sys-locale",
+ "ureq",
+ "whisper-rs",
+]
+
+[[package]]
+name = "gume-media"
+version = "0.8.0"
+dependencies = [
+ "ffmpeg-next",
+ "image",
+ "openh264",
+ "serde",
 ]
 
 [[package]]
@@ -3895,65 +3954,6 @@ checksum = "a0b3d059e795d52b8a72fef45658620edd4d9c359b338564aa14391ffa511ed5"
 dependencies = [
  "is-wsl",
  "libc",
-]
-
-[[package]]
-name = "opencut-android"
-version = "0.8.0"
-dependencies = [
- "flume",
- "jni",
- "opencut-editor",
- "opencut-media",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "opencut-desktop"
-version = "0.8.0"
-dependencies = [
- "cpal",
- "flume",
- "gpui",
- "image",
- "opencut-editor",
- "opencut-media",
- "serde",
- "serde_json",
- "uds_windows",
- "unicode-segmentation",
- "ureq",
- "winresource",
-]
-
-[[package]]
-name = "opencut-editor"
-version = "0.8.0"
-dependencies = [
- "ab_glyph",
- "bzip2",
- "flume",
- "image",
- "opencut-media",
- "rten",
- "rten-tensor",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sys-locale",
- "ureq",
- "whisper-rs",
-]
-
-[[package]]
-name = "opencut-media"
-version = "0.8.0"
-dependencies = [
- "ffmpeg-next",
- "image",
- "openh264",
- "serde",
 ]
 
 [[package]]

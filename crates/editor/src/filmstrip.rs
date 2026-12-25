@@ -106,12 +106,12 @@ mod tests {
         assert!(filmstrip(Path::new("none.mp4"), &[0.0], 36, &cancel, |_, _| ()).is_err());
     }
 
-    /// `OPENCUT_FILMSTRIP=video.mp4 cargo test --release -p opencut-editor
+    /// `GUME_FILMSTRIP=video.mp4 cargo test --release -p gume-editor
     /// strip_times -- --ignored --nocapture`.
     #[test]
     #[ignore = "a measurement"]
     fn strip_times() {
-        let path = std::path::PathBuf::from(std::env::var_os("OPENCUT_FILMSTRIP").unwrap());
+        let path = std::path::PathBuf::from(std::env::var_os("GUME_FILMSTRIP").unwrap());
         let duration = media::probe(&path).unwrap().duration;
         for count in [2, 10, 40, 200] {
             let times: Vec<f64> = (0..count).map(|n| duration * n as f64 / count as f64).collect();

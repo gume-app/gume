@@ -169,7 +169,7 @@ mod tests {
     use crate::record::WavWriter;
 
     fn detect_in(name: &str, sound: impl Fn(f64) -> f64) -> Vec<f64> {
-        let path = std::env::temp_dir().join(format!("opencut-{name}-{}.wav", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gume-{name}-{}.wav", std::process::id()));
         let samples: Vec<f32> = (0..44_100 * 12).map(|n| sound(f64::from(n) / 44_100.0) as f32).collect();
         let mut wav = WavWriter::create(&path, 44_100, 1).unwrap();
         wav.write(&samples).unwrap();

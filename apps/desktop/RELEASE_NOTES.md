@@ -1,30 +1,26 @@
-OpenCut desktop app, built with GPUI (100% Rust), decoding with FFmpeg.
+Gume desktop app, built with GPUI (100% Rust), decoding with FFmpeg.
+
+**OpenCut Desktop is now called Gume.** Same project, new name, icon and address. It opens your `.opencut` projects, and
+its first start brings over your recent projects, unsaved work and speech models. On Windows and Linux it takes the place
+of OpenCut; on a Mac, drag OpenCut to the Trash when you are happy with Gume.
 
 **New in this version**
-- **A new interface**: dark theme (light and system too), icons, a start screen, resizable panels, and
-  a full-screen preview (F). Freeze frame is now Shift+F.
-- **Library**: media, sounds, text styles, shapes, captions, effects, filters and transitions, with
-  previews on your own picture. Click or drag them to the timeline.
-- **Timeline**: pictures along the clips, several clips selected and moved together, clips dragged
-  between tracks, and tracks to lock, hide, mute, rename and reorder.
-- **13 effects, 21 filters**, masks, crop, blend modes, animations in, out and in a loop, and blurred or
-  colored backgrounds.
-- **Keyframes** for scale, position, rotation, opacity and volume, and clips played **backwards**.
-- **Text**: your computer's fonts, outline, shadow, 16 looks, 8 caption templates, animations, the spoken
-  word highlighted, find and replace.
-- **Sound**: noise reduction, even loudness, voice effects, equalizer, panning, beat markers,
-  voice-over recording, and volume per track.
-- **Export** a part of the timeline, a GIF, only the sound (M4A, WAV) or the current frame (PNG); HEVC
-  where the system can encode it.
+- **Cut pauses**: finds the silences in a talk and takes them out of every track at once, with music playing on.
+- **Your own assistant can edit for you**: connect Claude, ChatGPT, VS Code or LM Studio from the menu, and ask for things
+  like "cut the pauses, add captions and make it vertical". Off until you turn it on. You see each request, and can stop
+  it or undo it whole. Two recipes for whole jobs come with it. This is new, and little tested with real assistants yet.
+- **Remove background** without a green screen, now with a third of the work per picture.
+- **Speed up only the picture**, while the sound keeps its pace.
+- **Smoother** playback and faster exports: frames are prepared ahead.
+- **Safer exports**: replacing a file only happens once the new one is whole. Before, an export that failed or was
+  cancelled could destroy the file it was replacing.
+- **Android**: background removal, and more room for vertical videos.
 
-This is the first version with the new interface. Voice-over recording and the sound effects have had
-little testing with real microphones and recordings: please report what sounds wrong.
+New projects are saved as `.gume`. OpenCut doesn't open them.
 
-Projects saved by this version don't open in older ones; older projects open here.
-
-**Everything it does** (the timeline works like CapCut's)
-- **Projects**: save and open `.opencut` projects, recent projects, autosave with recovery, and relinking
-  media that moved. OpenCut tells you when a new version is out.
+**Everything it does**
+- **Projects**: save and open `.gume` projects (and older `.opencut` ones), recent projects, autosave with recovery, and relinking
+  media that moved. Gume tells you when a new version is out.
 - **Format**: 16:9, 9:16 (TikTok/Reels/Shorts), 1:1, 4:5, 4:3 or original; clips fit or fill the frame.
 - **Tracks**: overlay videos and photos, and audio tracks for music and narration, with volume per clip
   and mute per track. Snap and waveforms on the timeline.
@@ -40,17 +36,18 @@ Projects saved by this version don't open in older ones; older projects open her
 - **Export**: MP4 up to 4K, choosing frame rate and quality, with the expected file size.
 
 **Downloads**
-- **Windows 10/11** (x64): run `OpenCut-…-setup.exe` (no administrator rights needed); or the portable
-  `.zip`: unzip the whole folder and run `OpenCut.exe`
-- **macOS 11+** (Apple silicon + Intel): open the `.dmg` and drag OpenCut onto Applications
+- **Windows 10/11** (x64): run `Gume-…-setup.exe` (no administrator rights needed); or the portable
+  `.zip`: unzip the whole folder and run `Gume.exe`
+- **macOS 11+** (Apple silicon + Intel): open the `.dmg` and drag Gume onto Applications
 - **Linux** (x86_64, glibc 2.35 or newer, Vulkan): unpack the `.tar.gz` and run `./install.sh`, or start
-  `./opencut-desktop` straight from the folder
+  `./gume-desktop` straight from the folder
 - **Android 10+** (early preview; exporting is still being checked on some phones):
-  `OpenCut-…-android.apk`. Before installing a later version you will have to uninstall this one, which
-  deletes the projects in the app: the signing key still changes between versions.
+  `Gume-…-android.apk`. It installs beside the old OpenCut app and doesn't bring its
+  projects over, so keep that one until they are finished. Before installing a later version you will have to uninstall
+  this one, which deletes the projects in the app: the signing key still changes between versions.
 
 These builds are not code-signed yet.
-- macOS: right-click OpenCut.app → Open the first time, or run `xattr -cr /Applications/OpenCut.app`.
+- macOS: right-click Gume.app → Open the first time, or run `xattr -cr /Applications/Gume.app`.
 - Windows: in the SmartScreen prompt choose "More info" → "Run anyway".
 
 The background removal models (MediaPipe selfie segmentation by Google, and MODNet) are under Apache 2.0:

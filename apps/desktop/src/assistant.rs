@@ -36,6 +36,12 @@ pub(crate) struct Card {
     pub said: SharedString,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Era {
+    offs: u32,
+    stops: u32,
+}
+
 pub(crate) struct Link {
     project: Entity<Project>,
     assistant: Assistant,
@@ -51,6 +57,9 @@ pub(crate) struct Link {
     /// A call that isn't about a job is being done.
     working: bool,
     pub stopped: bool,
+    /// How often the person turned this off and pressed Stop: a call from
+    /// before isn't let through after, even if it is all on again.
+    ended: Era,
     pub card: Option<Card>,
     /// A mouse button is down.
     pub pressed: bool,
@@ -80,6 +89,7 @@ impl Link {
             connected: None,
             working: false,
             stopped: false,
+            ended: Era::default(),
             card: None,
             pressed: false,
         };
@@ -111,6 +121,7 @@ impl Link {
             self.answers.clear();
             (self.asking, self.connected, self.card, self.trouble) = (None, None, None, None);
             self.stopped = false;
+            self.ended.offs += 1;
         }
         cx.notify();
     }
@@ -174,6 +185,7 @@ impl Link {
     /// Stops what the assistant is doing, until the person lets it go on.
     pub(crate) fn stop(&mut self, cx: &mut Context<Self>) {
         self.stopped = true;
+        self.ended.stops += 1;
         self.assistant.cancel_all();
         cx.notify();
     }
@@ -181,6 +193,33 @@ impl Link {
     pub(crate) fn go_on(&mut self, cx: &mut Context<Self>) {
         self.stopped = false;
         cx.notify();
+    }
+
+    /// Those the person said no to.
+    pub(crate) fn refused(&self) -> Vec<&str> {
+        self.answers.iter().filter(|(_, yes)| !**yes).map(|(client, _)| client.as_str()).collect()
+    }
+
+    /// Asks again about those, when they next call.
+    pub(crate) fn forget_refused(&mut self, cx: &mut Context<Self>) {
+        self.answers.retain(|_, yes| *yes);
+        cx.notify();
+    }
+
+    /// Whether a call let through at `since` may still go on.
+    fn still(&self, since: Era, tool: &str) -> Answered<()> {
+        if self.listening.is_none() || self.ended.offs != since.offs {
+            return refuse("not_allowed", "The person turned this off in Gume. Don't try again unless they ask.");
+        }
+        let reads = matches!(tool, "get_project" | "get_captions" | "check_job" | "cancel_job");
+        if !reads && (self.stopped || self.ended.stops != since.stops) {
+            return refuse(
+                "stopped",
+                "The person pressed Stop. Do nothing more, and ask them what they want. \
+                 They can let you go on in Gume.",
+            );
+        }
+        Ok(())
     }
 
     pub(crate) fn can_undo(&self, project: &Project) -> bool {
@@ -198,10 +237,11 @@ impl Link {
 
     async fn answer(this: &WeakEntity<Self>, ask: &Ask, cx: &mut AsyncApp) -> Answered<Value> {
         let pause = |cx: &AsyncApp| cx.background_executor().timer(LOOK);
-        loop {
-            let allowed = this.update(cx, |link, cx| link.permission(&ask.client, cx)).map_err(closing)?;
+        let since = loop {
+            let (allowed, now) =
+                this.update(cx, |link, cx| (link.permission(&ask.client, cx), link.ended)).map_err(closing)?;
             match allowed {
-                Some(true) => break,
+                Some(true) => break now,
                 Some(false) => {
                     return refuse("not_allowed", "The person doesn't allow this in Gume. Don't try again unless they ask.");
                 }
@@ -213,9 +253,12 @@ impl Link {
                 }
                 None => pause(cx).await,
             }
+        };
+        if ask.is_over() {
+            return refuse("busy", "There was no time left for this call. Nothing was done.");
         }
         if Assistant::is_about_jobs(&ask.tool) && ask.tool != "make_captions" {
-            return this.update(cx, |link, cx| link.job(ask, cx)).map_err(closing)?;
+            return this.update(cx, |link, cx| link.still(since, &ask.tool).and_then(|()| link.job(ask, cx))).map_err(closing)?;
         }
         // One at a time.
         while !this.update(cx, |link, _| !std::mem::replace(&mut link.working, true)).map_err(closing)? {
@@ -224,9 +267,12 @@ impl Link {
             }
             pause(cx).await;
         }
-        let answer = Self::in_turn(this, ask, cx).await;
+        let answer = Self::in_turn(this, ask, since, cx).await;
         this.update(cx, |link, cx| {
             link.working = false;
+            if link.ended.offs != since.offs {
+                return;
+            }
             link.connected = Some(link.known_as(&ask.client));
             if let (Ok(answer), Some(request)) = (&answer, ask.arguments["request"].as_str()) {
                 if answer.get("changed").is_some() {
@@ -254,20 +300,14 @@ impl Link {
     }
 
     /// A call that has the project to itself.
-    async fn in_turn(this: &WeakEntity<Self>, ask: &Ask, cx: &mut AsyncApp) -> Answered<Value> {
+    async fn in_turn(this: &WeakEntity<Self>, ask: &Ask, since: Era, cx: &mut AsyncApp) -> Answered<Value> {
         if !matches!(ask.tool.as_str(), "get_project" | "get_captions") {
             let mut waited = Duration::ZERO;
             loop {
-                let (stopped, dragging) = this
-                    .update(cx, |link, cx| (link.stopped, link.pressed || cx.has_active_drag()))
-                    .map_err(closing)?;
-                if stopped {
-                    return refuse(
-                        "stopped",
-                        "The person pressed Stop. Do nothing more, and ask them what they want. \
-                         They can let you go on in Gume.",
-                    );
-                }
+                let look = this.update(cx, |link, cx| {
+                    link.still(since, &ask.tool).map(|()| link.pressed || cx.has_active_drag())
+                });
+                let dragging = look.map_err(closing)??;
                 if !dragging {
                     break;
                 }
@@ -285,14 +325,13 @@ impl Link {
             return this.update(cx, |link, cx| link.job(ask, cx)).map_err(closing)?;
         }
         let errand = this.update(cx, |link, cx| {
+            link.still(since, &ask.tool)?;
             link.assistant.prepare(link.project.read(cx), &ask.tool, ask.arguments.clone())
         });
         let errand = errand.map_err(closing)??;
         let outcome = cx.background_spawn(async move { errand.run() }).await;
         let done = this.update(cx, |link, cx| {
-            if link.stopped && outcome.edits() {
-                return refuse("stopped", "The person pressed Stop. Nothing was changed.");
-            }
+            link.still(since, &ask.tool)?;
             let assistant = &mut link.assistant;
             link.project.update(cx, |project, cx| assistant.settle(project, outcome, cx))
         });
@@ -306,9 +345,6 @@ impl Link {
         match ask.tool.as_str() {
             "check_job" => assistant.check_job(self.project.read(cx), arguments),
             "cancel_job" => assistant.cancel_job(arguments),
-            "export_video" if self.stopped => {
-                refuse("stopped", "The person pressed Stop. Ask them before exporting. They can let you go on in Gume.")
-            }
             "export_video" => self.project.update(cx, |project, cx| {
                 let report = |path: PathBuf| -> Report<Result<(), String>> {
                     Box::new(move |_, done, cx| {

@@ -17,7 +17,7 @@ chamadas como "baixe agora" ([9866151](https://support.google.com/googleplay/and
 
 - **Categoria**: Players e editores de vídeo (*Video Players & Editors*, [9859673](https://support.google.com/googleplay/android-developer/answer/9859673)). Até 5 tags: escolha entre as que o Console sugerir para edição de vídeo.
 - **Contato**: um e-mail é obrigatório e fica público ([9859152](https://support.google.com/googleplay/android-developer/answer/9859152)). Só o dono pode escolher.
-- **Política de privacidade**: `https://st3rbenk.github.io/OpenCut/privacidade-android.html`, depois de publicá-la. É o `opencutPrivacyUrl` de `../gradle.properties`, para onde o app também leva.
+- **Política de privacidade**: `https://gume-app.github.io/gume/privacidade-android.html`, depois de publicá-la. É o `gumePrivacyUrl` de `../gradle.properties`, para onde o app também leva.
 
 ## Português (Brasil), pt-BR
 
@@ -152,12 +152,12 @@ Medidas: [9866151](https://support.google.com/googleplay/android-developer/answe
 | `art/feature-1024x500-pt-BR.png` e `-en-US.png` | 1024 × 500, JPEG ou PNG de 24 bits sem transparência |
 
 > **O ícone atual não é nosso.** É o logotipo do projeto original: `brand/marks/icon.svg` é idêntico, byte a byte, ao
-> de [OpenCut-app/OpenCut](https://github.com/OpenCut-app/OpenCut), e `ic_launcher_foreground.xml` foi copiado dele.
+> de [Gume-app/Gume](https://github.com/Gume-app/Gume), e `ic_launcher_foreground.xml` foi copiado dele.
 > A licença MIT cobre o código; ela não dá licença de marca. O Google proíbe ícones e títulos que sugiram
 > ligação com outro app ([9888374](https://support.google.com/googleplay/android-developer/answer/9888374)).
 > **Não envie `icon-512.png` à loja**: serve só de medida e prévia. Desenhe outro ícone em
 > `res/drawable/ic_launcher_foreground.xml` (e o fundo) e rode `art.py` de novo. O gradiente das capas também vem do
-> ícone atual e muda junto. As capas atuais dizem "OpenCut": refaça com o nome escolhido.
+> ícone atual e muda junto. As capas atuais dizem "Gume": refaça com o nome escolhido.
 
 Texto alternativo da capa (até 140 caracteres): "Nome do app sobre uma linha do tempo com legendas, clipes e som." /
 "App name over a timeline with captions, clips and sound."

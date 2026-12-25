@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h1 align="center">OpenCut</h1>
+<h1 align="center">Gume</h1>
 
 <p align="center">
   A free, open-source video editor for Windows, macOS, Linux and Android.<br>
@@ -13,17 +13,19 @@
 </p>
 
 <p align="center">
-  <a href="https://st3rbenk.github.io/OpenCut/"><strong>Download</strong></a> ·
-  <a href="https://github.com/St3rbenK/OpenCut/releases">All versions</a> ·
-  <a href="https://github.com/St3rbenK/OpenCut/issues">Report a problem</a> ·
+  <a href="https://github.com/gume-app/gume/releases"><strong>Download</strong></a> ·
+  <a href="https://github.com/gume-app/gume/issues">Report a problem</a> ·
   <a href="README.pt-BR.md">Português</a>
 </p>
 
-![The OpenCut editor, with the library, the preview, the inspector and the timeline](apps/desktop/packaging/windows/store/listing/1-editor-dark.png)
+![The Gume editor, with the library, the preview, the inspector and the timeline](apps/desktop/packaging/windows/store/listing/1-editor-dark.png)
 
 ## Download
 
-The [download page](https://st3rbenk.github.io/OpenCut/) always has the newest files.
+The [newest version](https://github.com/gume-app/gume/releases) is at the top of the list of releases, with its files under "Assets".
+
+Gume was called OpenCut Desktop until version 0.12. It opens the same projects, and its first start brings
+over your recent projects and speech models.
 
 | System | Needs | File |
 | --- | --- | --- |
@@ -33,15 +35,17 @@ The [download page](https://st3rbenk.github.io/OpenCut/) always has the newest f
 | Android (preview) | Android 10 or newer | `.apk` |
 
 The files are not signed by Apple or Microsoft yet, so the system may warn you the first time.
-The page explains how to open them.
+The notes of each version explain how to open them.
 
 ## What it does
 
 - **Timeline** with as many video, photo, text and audio tracks as you need: cut, trim, drag, snap, move several clips at once and undo.
 - **Automatic captions** in 30 languages, made on your own computer, with ready-made looks and the spoken word highlighted.
-- **Looks**: 13 effects, 21 filters, masks, crop, blend modes, 11 transitions, and green or blue screen removal.
+- **Looks**: 13 effects, 21 filters, masks, crop, blend modes, 11 transitions, green or blue screen removal, and background removal without one.
 - **Motion**: keyframes, animations in, out and in a loop, speed from 0.25× to 4×, backwards and freeze frames.
 - **Sound**: noise reduction, even loudness, equalizer, voice effects, fades, voice-over, and music that lowers under a voice.
+- **Cut pauses**: finds the silences in a talk and takes them out of every track at once.
+- **Your own assistant**: Claude, ChatGPT and others on your computer can cut, caption, reframe and export for you, if you turn it on.
 - **Export** to MP4 up to 4K, GIF, sound only, or a picture.
 
 The Android app is a preview and does not have all of this yet: see [its README](apps/android/README.md).
@@ -50,7 +54,7 @@ The Android app is a preview and does not have all of this yet: see [its README]
 
 Editing, captions and export happen on your device. The app goes online only to look for new versions
 and to download what you ask for, such as a speech model. Read the
-[privacy page](https://st3rbenk.github.io/OpenCut/privacidade.html).
+[privacy page](PRIVACY.md).
 
 ## How it is built
 
@@ -61,6 +65,7 @@ Everything is Rust, except the Android screens, which are Kotlin.
 | [`crates/editor`](crates/editor) | The engine: tracks, effects, captions, sound and export |
 | [`crates/media`](crates/media) | Reading and writing media with FFmpeg |
 | [`apps/desktop`](apps/desktop) | The desktop app, built with [GPUI](https://www.gpui.rs) |
+| [`apps/assistant`](apps/assistant) | What assistants start to reach the open editor (MCP) |
 | [`apps/android`](apps/android) | The Android app, over the same engine |
 | [`site`](site) | The download page |
 
@@ -78,9 +83,9 @@ moon run desktop:dev
 
 ## Contributing
 
-Found a problem or have an idea? [Open an issue](https://github.com/St3rbenK/OpenCut/issues). For a
+Found a problem or have an idea? [Open an issue](https://github.com/gume-app/gume/issues). For a
 bigger change, open the issue before writing the code. For a security problem, use a
-[private report](https://github.com/St3rbenK/OpenCut/security/advisories/new).
+[private report](https://github.com/gume-app/gume/security/advisories/new).
 
 ## License
 

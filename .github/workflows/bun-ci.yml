@@ -123,12 +123,12 @@ jobs:
           echo "FFMPEG_DIR=$ffmpeg" >> "$GITHUB_ENV"
 
       - name: Test decoding
-        run: cargo test --locked -p opencut-media
+        run: cargo test --locked -p gume-media
 
       - name: Test the engine, the desktop app and the Android bridge
         if: runner.os == 'Linux'
-        run: cargo test --locked -p opencut-editor -p opencut-desktop -p opencut-android
+        run: cargo test --locked -p gume-editor -p gume-desktop -p gume-assistant -p gume-android
 
       - name: Check the desktop app
         if: runner.os != 'Linux'
-        run: cargo check --locked -p opencut-desktop
+        run: cargo check --locked -p gume-desktop -p gume-assistant

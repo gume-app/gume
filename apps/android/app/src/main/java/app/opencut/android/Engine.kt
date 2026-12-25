@@ -17,7 +17,7 @@ object Engine {
         System.loadLibrary("swscale")
         System.loadLibrary("avcodec")
         System.loadLibrary("avformat")
-        System.loadLibrary("opencut")
+        System.loadLibrary("gume")
     }
 
     @JvmStatic external fun init(dataDir: String, version: String)

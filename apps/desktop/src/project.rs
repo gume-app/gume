@@ -1122,6 +1122,7 @@ impl Project {
     /// Starts the background work: autosave every 30 seconds, one check for
     /// a newer release, and the list of fonts.
     pub(crate) fn start_background_tasks(&mut self, cx: &mut Context<Self>) {
+        cx.background_spawn(async { crate::export::clear_unfinished() }).detach();
         let reading = cx.background_spawn(async { crate::captions::font_families() });
         cx.spawn(async move |this, cx| {
             let fonts = reading.await;
@@ -1180,8 +1181,8 @@ impl Project {
             .ok()?
             .flatten()
             .map(|entry| entry.path())
-            // "autosave.opencut" (older versions), "autosave 1234.opencut"…
-            .filter(|path| path.extension() == first.extension())
+            // "autosave.gume" (older versions), "autosave 1234.gume"…
+            .filter(|path| crate::project_file::is_project(path))
             .filter(|path| path.file_stem().is_some_and(|stem| stem.to_string_lossy().starts_with("autosave")))
             .filter(|path| self.autosave.as_ref() != Some(path))
             .max_by_key(|path| std::fs::metadata(path).and_then(|file| file.modified()).ok())
@@ -1458,7 +1459,7 @@ mod tests {
     use super::*;
 
     pub(super) fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("opencut-desktop-test-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gume-desktop-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -1487,10 +1488,10 @@ mod tests {
         let footage = dir.join("holiday.mp4");
         std::fs::write(&footage, "footage").unwrap();
         let mut project = with_clip(&footage);
-        project.file = Some(dir.join("holiday.opencut"));
+        project.file = Some(dir.join("holiday.gume"));
 
         assert!(project.uses_file(&footage));
-        assert!(project.uses_file(&dir.join("holiday.opencut")));
+        assert!(project.uses_file(&dir.join("holiday.gume")));
         assert!(project.uses_file(&dir.join("../").join(dir.file_name().unwrap()).join("holiday.mp4")));
         assert!(!project.uses_file(&dir.join("new.mp4")));
         #[cfg(unix)]
@@ -1533,11 +1534,11 @@ mod tests {
 
         // A save that fails says so, and keeps the changes and their autosave.
         std::fs::write(dir.join("blocked"), "").unwrap();
-        assert!(!project.save_to(dir.join("blocked/edit.opencut")));
+        assert!(!project.save_to(dir.join("blocked/edit.gume")));
         assert!(project.is_dirty() && project.file.is_none() && own.exists());
         // One that works clears only this session's autosave.
         assert!(project.save_to(dir.join("edit")));
-        assert_eq!(project.file, Some(dir.join("edit.opencut")));
+        assert_eq!(project.file, Some(dir.join("edit.gume")));
         assert!(!project.is_dirty() && !own.exists() && untouched());
 
         // Recovered, it belongs to this session.

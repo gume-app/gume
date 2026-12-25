@@ -801,7 +801,7 @@ pub(crate) mod tests {
 
     /// A video of flat pictures, each a little brighter.
     fn flat(name: &str, frame_rate: u32, count: usize) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("opencut-ahead-{}-{name}.mp4", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gume-ahead-{}-{name}.mp4", std::process::id()));
         let settings = media::EncodeSettings { width: 160, height: 90, frame_rate, sample_rate: 48_000, bits_per_pixel: 0.3 };
         let mut encoder = media::Encoder::create(&path, settings).unwrap();
         for n in 0..count {

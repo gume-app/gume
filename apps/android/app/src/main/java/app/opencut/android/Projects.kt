@@ -43,7 +43,7 @@ fun duplicateProject(project: File, name: String): Boolean {
     return runCatching { project.copyTo(target) }.onFailure { target.delete() }.isSuccess
 }
 
-private const val EXTENSION = "opencut"
+private const val EXTENSION = "gume"
 
 /** What the person typed, as something the file system takes. */
 private fun fileName(name: String): String =

@@ -229,7 +229,7 @@ pub(crate) mod tests {
 
     /// Twenty frames of the person moving to the right.
     pub(crate) fn moving(name: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("opencut-cutout-{}-{name}.mp4", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gume-cutout-{}-{name}.mp4", std::process::id()));
         let (width, height) = (SIZE.0 as u32, SIZE.1 as u32);
         let still = media::VideoDecoder::open(&person(), width, height).unwrap().frame_at(0.0).unwrap().unwrap();
         let settings =
@@ -322,13 +322,13 @@ pub(crate) mod tests {
     }
 
     /// Cuts three seconds of a video out in both qualities, for looking at,
-    /// and measures: `OPENCUT_CUTOUT_VIDEO=clip.webm OPENCUT_CUTOUT_OUT=dir
-    /// cargo test --release -p opencut-editor cuts_out -- --ignored --nocapture`.
+    /// and measures: `GUME_CUTOUT_VIDEO=clip.webm GUME_CUTOUT_OUT=dir
+    /// cargo test --release -p gume-editor cuts_out -- --ignored --nocapture`.
     #[test]
     #[ignore = "to look at"]
     fn cuts_out_real_footage() {
-        let video = PathBuf::from(std::env::var_os("OPENCUT_CUTOUT_VIDEO").expect("a video"));
-        let out = PathBuf::from(std::env::var_os("OPENCUT_CUTOUT_OUT").expect("a folder"));
+        let video = PathBuf::from(std::env::var_os("GUME_CUTOUT_VIDEO").expect("a video"));
+        let out = PathBuf::from(std::env::var_os("GUME_CUTOUT_OUT").expect("a folder"));
         let name = video.file_stem().unwrap().to_string_lossy().into_owned();
         let info = media::probe(&video).unwrap().video.unwrap();
         let size = if info.width > info.height { (1920, 1080) } else { (1080, 1920) };
@@ -367,12 +367,12 @@ pub(crate) mod tests {
     }
 
     /// What the preview spends on a frame, with and without a cut-out:
-    /// `OPENCUT_CUTOUT_VIDEO=clip.webm cargo test --release -p opencut-editor
+    /// `GUME_CUTOUT_VIDEO=clip.webm cargo test --release -p gume-editor
     /// preview_times -- --ignored --nocapture`.
     #[test]
     #[ignore = "a measurement"]
     fn preview_times() {
-        let video = PathBuf::from(std::env::var_os("OPENCUT_CUTOUT_VIDEO").expect("a video"));
+        let video = PathBuf::from(std::env::var_os("GUME_CUTOUT_VIDEO").expect("a video"));
         let info = media::probe(&video).unwrap().video.unwrap();
         for long in [960, 1280] {
             let short = long * 9 / 16;

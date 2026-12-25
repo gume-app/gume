@@ -1,4 +1,4 @@
-//! Decoding for OpenCut, on the FFmpeg build that `setup/setup.ts` makes.
+//! Decoding for Gume, on the FFmpeg build that `setup/setup.ts` makes.
 //!
 //! [`probe`] reads what a file holds, [`VideoDecoder`] gives the frame
 //! shown at any time (decoding forward while playing, seeking otherwise),

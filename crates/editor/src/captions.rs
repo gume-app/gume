@@ -562,7 +562,7 @@ impl CaptionTrack {
     pub fn demo() -> Self {
         let mut track = Self::default();
         let lines = [
-            "Welcome to OpenCut.",
+            "Welcome to Gume.",
             "Click a caption to select it.",
             "Shift-click to select a range,",
             "or Cmd/Ctrl-click to pick several.",
@@ -1267,7 +1267,7 @@ mod tests {
         let mut track = CaptionTrack::demo(); // 0, 2.5, 5, 7.5, ...
         track.replace_range(2.4, 5.1, vec![(3.0, 4.0, "new".to_string())]);
         let texts: Vec<_> = track.captions().iter().map(|c| c.text.as_str()).collect();
-        assert_eq!(texts[0], "Welcome to OpenCut.");
+        assert_eq!(texts[0], "Welcome to Gume.");
         assert_eq!(texts[1], "new");
         assert_eq!(texts.len(), 7 - 2 + 1);
     }

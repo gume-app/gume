@@ -1,15 +1,15 @@
-# Packs the built app (the unzipped OpenCut folder) for the Microsoft Store:
-#   build.ps1 -App dist\OpenCut -Version 0.12.0 -Out dist
+# Packs the built app (the unzipped Gume folder) for the Microsoft Store:
+#   build.ps1 -App dist\Gume -Version 0.12.0 -Out dist
 # The Store signs the package, so it leaves here unsigned.
 param(
   [Parameter(Mandatory)] [string] $App,
   [Parameter(Mandatory)] [string] $Version,
   [Parameter(Mandatory)] [string] $Out,
   # The next four are in Partner Center, under Product identity.
-  [string] $Identity = "OpenCutTest",
-  [string] $Publisher = "CN=OpenCut Test",
-  [string] $PublisherDisplay = "OpenCut Test",
-  [string] $Display = "OpenCut"
+  [string] $Identity = "GumeTest",
+  [string] $Publisher = "CN=Gume Test",
+  [string] $PublisherDisplay = "Gume Test",
+  [string] $Display = "Gume"
 )
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -25,7 +25,7 @@ if (-not $sdk) { throw "Install the Windows SDK: makeappx.exe was not found" }
 $tools = $sdk.Directory.FullName
 
 New-Item -ItemType Directory -Force $Out | Out-Null
-$work = Join-Path ([IO.Path]::GetTempPath()) "opencut-store-$PID"
+$work = Join-Path ([IO.Path]::GetTempPath()) "gume-store-$PID"
 $layout = Join-Path $work "layout"
 New-Item -ItemType Directory -Force $layout | Out-Null
 Copy-Item "$App\*" $layout -Recurse
@@ -47,7 +47,7 @@ if ($LASTEXITCODE) { throw "makepri createconfig failed" }
 & "$tools\makepri.exe" new /pr $layout /cf "$work\pri.xml" /mn "$layout\AppxManifest.xml" /of "$layout\resources.pri" /o | Out-Null
 if ($LASTEXITCODE) { throw "makepri new failed" }
 
-$package = Join-Path $Out "OpenCut-$Version-store.msix"
+$package = Join-Path $Out "Gume-$Version-store.msix"
 & "$tools\makeappx.exe" pack /d $layout /p $package /o
 if ($LASTEXITCODE) { throw "makeappx failed" }
 Remove-Item $work -Recurse -Force

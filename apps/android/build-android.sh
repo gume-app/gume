@@ -42,20 +42,20 @@ for abi in $abis; do
   # See apps/android/rust/stub/README.md.
   export "CARGO_TARGET_${target_upper}_RUSTFLAGS=-L native=$here/rust/stub"
   FFMPEG_DIR="$ffmpeg" cargo ndk -t "$abi" --platform 24 \
-    --manifest-path "$root/Cargo.toml" build --release -p opencut-android
+    --manifest-path "$root/Cargo.toml" build --release -p gume-android
 
   libs="$here/app/src/main/jniLibs/$abi"
   rm -rf "$libs" && mkdir -p "$libs"
-  cp "$root/target/$triple/release/libopencut.so" "$libs/"
+  cp "$root/target/$triple/release/libgume.so" "$libs/"
   cp "$ffmpeg"/lib/*.so "$libs/"
   cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$host_tag/sysroot/usr/lib/$triple/libc++_shared.so" "$libs/"
   "$here/check-pages.sh" "$libs"/*.so
 done
 
 cd "$here"
-version="${OPENCUT_VERSION:-}"
+version="${GUME_VERSION:-}"
 if [ "$variant" = bundle ]; then
-  ./gradlew --no-daemon ${version:+-PopencutVersion=$version} :app:bundleRelease
+  ./gradlew --no-daemon ${version:+-PgumeVersion=$version} :app:bundleRelease
   bundle="$here/app/build/outputs/bundle/release/app-release.aab"
   # Again on the bundle: dependencies bring libraries of their own.
   "$here/check-pages.sh" "$bundle"
@@ -63,7 +63,7 @@ if [ "$variant" = bundle ]; then
   exit
 fi
 task="assemble$(echo "${variant:0:1}" | tr a-z A-Z)${variant:1}"
-./gradlew --no-daemon ${version:+-PopencutVersion=$version} "$task"
+./gradlew --no-daemon ${version:+-PgumeVersion=$version} "$task"
 # Again on the APK: dependencies bring libraries of their own.
 "$here/check-pages.sh" app/build/outputs/apk/"$variant"/*.apk
 ls -la app/build/outputs/apk/"$variant"/

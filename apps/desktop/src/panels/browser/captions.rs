@@ -374,7 +374,7 @@ impl Browser {
                 empty_state(
                     Icon::Captions,
                     "No captions yet",
-                    "OpenCut can listen to the sound and write them, with their timing",
+                    "Gume can listen to the sound and write them, with their timing",
                     window,
                 )
                 .p_3(),
@@ -886,7 +886,7 @@ fn delete(project: &mut Project, id: CaptionId, cx: &mut Context<Project>) {
 /// A plain look for the selected captions, or all when none is selected.
 fn use_look(project: &mut Project, preset: TextPreset, cx: &mut Context<Project>) {
     if project.captions.captions().is_empty() {
-        project.status = Some("Add captions first, or let OpenCut write them".into());
+        project.status = Some("Add captions first, or let Gume write them".into());
         return cx.notify();
     }
     project.checkpoint();

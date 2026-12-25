@@ -208,6 +208,24 @@ impl VideoTrack {
         cuts.moved(lane.end().max(self.end_without(music)))
     }
 
+    /// What goes from a music track. What plays without a break plays on, and
+    /// each stretch of it begins at the moment it did: an ending song stays at
+    /// the end. For that the silence before it gets shorter, and then the
+    /// stretch that comes before.
+    fn music_cuts(&self, lane: &Lane, cuts: &Cuts, music: &[LaneId]) -> Cuts {
+        let (mut gone, mut before, mut until) = (Vec::new(), 0.0, f64::NEG_INFINITY);
+        for clip in &lane.clips {
+            if clip.start > until + 1e-3 {
+                let now = cuts.before(clip.start);
+                gone.push((clip.start - (now - before), clip.start));
+                before = now;
+            }
+            until = clip.end();
+        }
+        gone.push((self.music_end(lane, cuts, music) + before, lane.end()));
+        Cuts::new(gone)
+    }
+
     /// The first locked track the cuts would have to change.
     fn held_back(&self, cuts: &Cuts, music: &[LaneId]) -> Option<TrackId> {
         if self.main.locked && cuts.before(self.main_duration()) > 0.0 {
@@ -215,7 +233,7 @@ impl VideoTrack {
         }
         let changes = |lane: &&Lane| {
             if lane.is_music(music) {
-                lane.end() > self.music_end(lane, cuts, music) + 1e-9
+                self.music_cuts(lane, cuts, music).before(lane.end()) > 1e-9
             } else {
                 cuts.before(lane.end()) > 0.0
             }
@@ -224,18 +242,11 @@ impl VideoTrack {
     }
 
     fn remove_ranges(&mut self, cuts: &Cuts, music: &[LaneId]) {
-        let ends: Vec<Option<f64>> =
-            self.lanes.iter().map(|lane| lane.is_music(music).then(|| self.music_end(lane, cuts, music))).collect();
+        let lanes = self.lanes.iter();
+        let own: Vec<_> = lanes.map(|lane| lane.is_music(music).then(|| self.music_cuts(lane, cuts, music))).collect();
         self.cut_main(cuts);
-        for (index, end) in ends.into_iter().enumerate() {
-            match end {
-                None => self.cut_lane(index, cuts),
-                Some(end) => {
-                    // The same as cutting off all that comes after.
-                    let rest = Cuts::new(vec![(end, self.lanes[index].end())]);
-                    self.cut_lane(index, &rest);
-                }
-            }
+        for (index, own) in own.iter().enumerate() {
+            self.cut_lane(index, own.as_ref().unwrap_or(cuts));
         }
         self.drop_empty_lanes();
         let mut selection = std::mem::take(&mut self.selection);
@@ -573,6 +584,16 @@ mod tests {
         let mut short = video.clone();
         short.trim_lane_clip(music, Edge::End, -6.0);
         assert_eq!(cut(&short, &[(2.0, 7.0)]).lanes()[0], short.lanes()[0]);
+        // A song after a break begins and ends with the same pictures as before.
+        let mut two = short.clone();
+        let outro = two.add_to_lane(LaneKind::Audio, song, 8.0).unwrap();
+        two.trim_lane_clip(outro, Edge::End, 12.0 - two.clip_span(outro).unwrap().1);
+        assert_eq!(lane(&two, outro), songs);
+        let after = cut(&two, &[(1.0, 2.0)]);
+        assert_eq!((after.clip_span(music), after.clip_span(outro)), (Some((0.0, 6.0)), Some((7.0, 11.0))));
+        // Without a break left, the first ends where the second begins.
+        let after = cut(&two, &[(1.0, 5.0)]);
+        assert_eq!((after.clip_span(music), after.clip_span(outro)), (Some((0.0, 4.0)), Some((4.0, 8.0))));
         // A picture is never music: it would show the wrong moment.
         let over = video.add_to_lane(LaneKind::Video, media, 6.0).unwrap();
         video.set_lane_duck(lane(&video, over), true);

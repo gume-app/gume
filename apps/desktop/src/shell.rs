@@ -22,7 +22,7 @@ mod licences;
 mod recorder;
 
 actions!(
-    opencut,
+    gume,
     [
         SelectAll, SplitClip, SplitAll, Undo, Redo, NewProject, OpenProject, SaveProject, SaveProjectAs, Copy,
         Cut, Paste, Duplicate, DetachAudio, ExportVideo
@@ -147,11 +147,10 @@ pub(crate) struct Shell {
 }
 
 fn is_project(path: &std::path::Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(crate::project_file::EXTENSION))
+    crate::project_file::is_project(path)
 }
 
-/// `file:///Users/a%20b/x.opencut` → the path.
+/// `file:///Users/a%20b/x.gume` → the path.
 pub(crate) fn path_from_url(url: &str) -> Option<PathBuf> {
     let rest = url.strip_prefix("file://")?;
     let bytes = rest.as_bytes();
@@ -341,7 +340,7 @@ impl Shell {
         let answer = window.prompt(
             PromptLevel::Info,
             "Recover unsaved changes?",
-            Some("OpenCut closed with changes that weren't saved."),
+            Some("Gume closed with changes that weren't saved."),
             &["Recover", "Discard"],
             cx,
         );
@@ -576,7 +575,7 @@ impl Shell {
                         .py_1()
                         .text_xs()
                         .text_color(colors.muted_foreground)
-                        .child(format!("OpenCut {}", crate::update::VERSION)),
+                        .child(format!("Gume {}", crate::update::VERSION)),
                 ),
         )
         .with_priority(1)
@@ -689,7 +688,7 @@ impl Shell {
                                     .on_click(cx.listener(|this, _, window, cx| this.new_project(window, cx))),
                             )
                             .child(
-                                tile("home-open", Icon::FolderOpen, "Open project", "A saved .opencut file", false)
+                                tile("home-open", Icon::FolderOpen, "Open project", "A saved .gume or .opencut file", false)
                                     .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
                             ),
                     )
@@ -713,7 +712,7 @@ impl Shell {
         let exporting = project.export_progress();
         let exported = project.exported.clone();
         let update = (!self.update_dismissed).then(|| project.update.clone()).flatten();
-        window.set_window_title(&format!("{name}{} — OpenCut", if dirty { " •" } else { "" }));
+        window.set_window_title(&format!("{name}{} — Gume", if dirty { " •" } else { "" }));
         let open_menu = self.menu_open.then(|| self.project_menu(window, cx));
         let home = self.home_open;
         // Off the start screen there is a project to undo, save and export.
@@ -728,7 +727,7 @@ impl Shell {
             .h(px(46.))
             .px_2()
             .child(
-                Button::new("project-menu", "OpenCut")
+                Button::new("project-menu", "Gume")
                     .with_icon(Icon::ChevronDown)
                     .variant(ButtonVariant::Ghost)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1070,7 +1069,11 @@ impl Render for Shell {
             // An assistant waits while the person drags something.
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.pressed(true, cx)))
             .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.pressed(false, cx)))
-            // Let go outside the window.
+            // Over a window or a menu that covers this, or outside.
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.pressed(true, cx)))
+            .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.pressed(false, cx)))
+            .on_mouse_up_out(gpui::MouseButton::Right, cx.listener(|this, _, _, cx| this.pressed(false, cx)))
+            .on_mouse_up_out(gpui::MouseButton::Middle, cx.listener(|this, _, _, cx| this.pressed(false, cx)))
             .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
                 if event.pressed_button.is_none() {
                     this.pressed(false, cx);
@@ -1125,7 +1128,7 @@ mod tests {
     #[test]
     fn file_urls_become_paths() {
         let path = |url| path_from_url(url).map(|path| path.to_string_lossy().into_owned());
-        assert_eq!(path("file:///Users/a%20b/x.opencut").as_deref(), Some("/Users/a b/x.opencut"));
+        assert_eq!(path("file:///Users/a%20b/x.gume").as_deref(), Some("/Users/a b/x.gume"));
         assert_eq!(path("file:///f%C3%A9rias.mp4").as_deref(), Some("/férias.mp4"));
         // A bare percent sign, also before a letter of several bytes.
         assert_eq!(path("file:///100%é%").as_deref(), Some("/100%é%"));

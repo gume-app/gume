@@ -342,6 +342,7 @@ pub fn spawn_as(
                 // Written beside the file and put in its place once whole:
                 // what was there stays if this fails or is cancelled.
                 let (path, unfinished) = places(&path)?;
+                let _note = Note::write(&unfinished, &path);
                 let mut result = run(&job, &output, &unfinished, &cancel, &events);
                 // Also when cancelled during the very last step.
                 if cancel.load(Ordering::SeqCst) {
@@ -363,6 +364,63 @@ pub fn spawn_as(
         })
         .expect("failed to start the export thread");
     receiver
+}
+
+/// Says that an export is being written, for the next start of the app if
+/// this one ends before it does. Locked for as long as that goes on.
+struct Note {
+    path: PathBuf,
+    _lock: std::fs::File,
+}
+
+fn notes_dir() -> PathBuf {
+    // Tests leave the data of whoever runs them alone.
+    let data = if cfg!(test) { std::env::temp_dir().join("gume-test-data") } else { crate::paths::app_data_dir() };
+    data.join("exports")
+}
+
+impl Note {
+    /// Without one the export goes on all the same.
+    fn write(unfinished: &Path, path: &Path) -> Option<Self> {
+        let folder = notes_dir();
+        std::fs::create_dir_all(&folder).ok()?;
+        let note = folder.join(format!("{}.json", unfinished.file_stem()?.to_str()?.trim_start_matches('.')));
+        let mut file = std::fs::File::create(&note).ok()?;
+        file.try_lock().ok()?;
+        std::io::Write::write_all(&mut file, serde_json::to_string(&[unfinished, path]).ok()?.as_bytes()).ok()?;
+        Some(Self { path: note, _lock: file })
+    }
+}
+
+impl Drop for Note {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Deletes what exports cut short by a crash, or by closing the app, left
+/// half written. Those still going on, in another window, are let be.
+pub fn clear_unfinished() {
+    for entry in std::fs::read_dir(notes_dir()).into_iter().flatten().flatten() {
+        let Ok(mut file) = std::fs::File::options().read(true).write(true).open(entry.path()) else { continue };
+        if file.try_lock().is_err() {
+            continue;
+        }
+        let mut text = String::new();
+        let _ = std::io::Read::read_to_string(&mut file, &mut text);
+        if let Ok([unfinished, path]) = serde_json::from_str::<[PathBuf; 2]>(&text) {
+            let ours = unfinished.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with(".export-"));
+            if ours {
+                let _ = std::fs::remove_file(unfinished);
+            }
+            // Made only to keep the name.
+            if std::fs::metadata(&path).is_ok_and(|file| file.is_file() && file.len() == 0) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        drop(file);
+        let _ = std::fs::remove_file(entry.path());
+    }
 }
 
 /// Where an export to `path` ends up, and where it is written until it is
@@ -661,6 +719,36 @@ mod tests {
     /// Cuts the green second out of the fixture, adds a caption, exports,
     /// and reads the result back.
     #[test]
+    fn what_a_crash_left_half_written_is_cleared() {
+        let folder = std::env::temp_dir().join(format!("gume-crash-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (unfinished, path) = (folder.join(".export-0-0.mp4"), folder.join("holiday.mp4"));
+        let left = || {
+            std::fs::write(&unfinished, "half").unwrap();
+            std::fs::write(&path, "").unwrap();
+        };
+        left();
+        let note = Note::write(&unfinished, &path).unwrap();
+        clear_unfinished();
+        assert!(unfinished.exists() && path.exists());
+        // A crash lets go of the lock, and leaves the note.
+        let name = note.path.clone();
+        let text = std::fs::read(&name).unwrap();
+        drop(note);
+        assert!(!name.exists());
+        std::fs::write(&name, &text).unwrap();
+        clear_unfinished();
+        assert!(!unfinished.exists() && !path.exists() && !name.exists());
+        // A whole file is someone's.
+        left();
+        std::fs::write(&path, "whole").unwrap();
+        std::fs::write(&name, &text).unwrap();
+        clear_unfinished();
+        assert!(!unfinished.exists() && path.exists());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn exports_the_edit_with_captions_and_sound() {
         let path = fixture();
         let info = media::probe(&path).unwrap();
@@ -679,7 +767,7 @@ mod tests {
         captions.select_all();
         captions.apply_style(crate::captions::StyleChange::Color(0x00FF00));
 
-        let out = std::env::temp_dir().join(format!("opencut-export-{}.mp4", std::process::id()));
+        let out = std::env::temp_dir().join(format!("gume-export-{}.mp4", std::process::id()));
         let job = ExportJob {
             duration: video.duration(),
             video,
@@ -758,7 +846,7 @@ mod tests {
         };
         texts.add_text(0.0, 2.0, "OK".into(), style, (0.5, 0.5));
 
-        let out = std::env::temp_dir().join(format!("opencut-transition-{}.mp4", std::process::id()));
+        let out = std::env::temp_dir().join(format!("gume-transition-{}.mp4", std::process::id()));
         let job = ExportJob {
             duration: video.duration(),
             video,
@@ -814,7 +902,7 @@ mod tests {
         video.trim_lane_clip(music, crate::captions::Edge::End, -2.0);
         assert!((video.duration() - 1.0).abs() < 1e-6);
 
-        let out = std::env::temp_dir().join(format!("opencut-lanes-{}.mp4", std::process::id()));
+        let out = std::env::temp_dir().join(format!("gume-lanes-{}.mp4", std::process::id()));
         let job = ExportJob {
             duration: video.duration(),
             video,
@@ -861,7 +949,7 @@ mod tests {
         let export = |output: OutputOptions, video: &VideoTrack| {
             let extension = output.format.extension();
             let out = std::env::temp_dir()
-                .join(format!("opencut-range-{:?}-{}.{extension}", output.format, std::process::id()));
+                .join(format!("gume-range-{:?}-{}.{extension}", output.format, std::process::id()));
             let job = ExportJob {
                 duration: video.duration(),
                 video: video.clone(),
@@ -944,7 +1032,7 @@ mod tests {
         video.trim(clip, crate::captions::Edge::End, 1.1 - video.duration());
         let duration = video.duration();
         for (time, green) in [(0.95, false), (1.05, true), (duration, true)] {
-            let out = std::env::temp_dir().join(format!("opencut-last-{}.png", std::process::id()));
+            let out = std::env::temp_dir().join(format!("gume-last-{}.png", std::process::id()));
             let job = ExportJob {
                 duration,
                 video: video.clone(),
@@ -999,7 +1087,7 @@ mod tests {
     #[test]
     fn an_export_with_cut_outs_ends_well_or_is_cancelled() {
         let (path, job) = cut_out("export-ends");
-        let out = std::env::temp_dir().join(format!("opencut-ahead-{}.mp4", std::process::id()));
+        let out = std::env::temp_dir().join(format!("gume-ahead-{}.mp4", std::process::id()));
         let duration = job.duration;
         let events = spawn(job, out.clone(), Arc::default());
         assert!(matches!(events.iter().last(), Some(ExportEvent::Done { .. })));
@@ -1031,7 +1119,7 @@ mod tests {
         let id = video.add_media(path.clone(), media::probe(&path).unwrap());
         video.append(id);
         for format in [ExportFormat::Png, ExportFormat::Wav] {
-            let out = std::env::temp_dir().join(format!("opencut-cancel-{}.{}", std::process::id(), format.extension()));
+            let out = std::env::temp_dir().join(format!("gume-cancel-{}.{}", std::process::id(), format.extension()));
             let job = ExportJob {
                 duration: video.duration(),
                 video: video.clone(),
@@ -1052,7 +1140,7 @@ mod tests {
         let mut video = VideoTrack::default();
         let id = video.add_media(footage.clone(), media::probe(&footage).unwrap());
         video.append(id);
-        let folder = std::env::temp_dir().join(format!("opencut-replaced-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("gume-replaced-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let out = folder.join("holiday.wav");
         std::fs::write(&out, "last year's").unwrap();
@@ -1134,7 +1222,7 @@ mod tests {
             video.trim(clip, crate::captions::Edge::End, -2.0);
             video.set_aspect(Aspect::Portrait9x16);
             video.set_fit(clip, fit);
-            let out = std::env::temp_dir().join(format!("opencut-fit-{}-{fit:?}.mp4", std::process::id()));
+            let out = std::env::temp_dir().join(format!("gume-fit-{}-{fit:?}.mp4", std::process::id()));
             let job = ExportJob {
                 duration: video.duration(),
                 video,
@@ -1171,7 +1259,7 @@ mod tests {
         let clip = video.append(id).unwrap();
         video.set_picture_speed_only(clip, true);
         video.set_speed(clip, 0.5);
-        let out = std::env::temp_dir().join(format!("opencut-picture-speed-{}.wav", std::process::id()));
+        let out = std::env::temp_dir().join(format!("gume-picture-speed-{}.wav", std::process::id()));
         let job = ExportJob {
             duration: video.duration(),
             video,
@@ -1203,7 +1291,7 @@ mod tests {
         video.set_fades(clip, 0.0, 0.5);
         assert!((video.duration() - 1.5).abs() < 1e-9);
 
-        let out = std::env::temp_dir().join(format!("opencut-speed-{}.mp4", std::process::id()));
+        let out = std::env::temp_dir().join(format!("gume-speed-{}.mp4", std::process::id()));
         let job = ExportJob {
             duration: video.duration(),
             video,
@@ -1253,7 +1341,7 @@ mod tests {
         use crate::video_track::LaneKind;
 
         let dir = std::env::temp_dir();
-        let photo = dir.join(format!("opencut-photo-{}.png", std::process::id()));
+        let photo = dir.join(format!("gume-photo-{}.png", std::process::id()));
         // Left half opaque green, right half transparent.
         image::RgbaImage::from_fn(80, 80, |x, _| {
             image::Rgba(if x < 40 { [0, 255, 0, 255] } else { [255, 255, 255, 0] })
@@ -1277,7 +1365,7 @@ mod tests {
         video.trim_lane_clip(over, crate::captions::Edge::End, -4.5);
         video.set_overlay_layout(over, 0.5, (0.0, 0.0));
 
-        let out = dir.join(format!("opencut-looks-{}.mp4", std::process::id()));
+        let out = dir.join(format!("gume-looks-{}.mp4", std::process::id()));
         let job = ExportJob {
             duration: video.duration(),
             video,
@@ -1382,7 +1470,7 @@ mod tests {
         assert!(needs_fine_model(&video, &output(Some((0.0, 0.5)))));
         let sound = OutputOptions { format: ExportFormat::Wav, ..OutputOptions::default() };
         assert!(!needs_fine_model(&video, &sound), "sound needs no picture");
-        let out = std::env::temp_dir().join(format!("opencut-fine-{}.mp4", std::process::id()));
+        let out = std::env::temp_dir().join(format!("gume-fine-{}.mp4", std::process::id()));
         let job = ExportJob {
             duration: video.duration(),
             video,
@@ -1401,13 +1489,13 @@ mod tests {
     }
 
     /// Downloads Cisco's codec, so it only runs when asked for:
-    /// `cargo test -p opencut-editor openh264 -- --ignored`.
+    /// `cargo test -p gume-editor openh264 -- --ignored`.
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "needs the network"]
     fn openh264_encodes_h264() {
         crate::openh264::prepare().unwrap();
-        let out = std::env::temp_dir().join(format!("opencut-h264-{}.mp4", std::process::id()));
+        let out = std::env::temp_dir().join(format!("gume-h264-{}.mp4", std::process::id()));
         let settings = EncodeSettings {
             width: 320,
             height: 180,

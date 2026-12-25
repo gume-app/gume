@@ -444,7 +444,7 @@ mod tests {
     /// From a file to the cut timeline, by way of the outline the app makes.
     #[test]
     fn cutting_them_leaves_every_word() {
-        let path = std::env::temp_dir().join(format!("opencut-pauses-{}.wav", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gume-pauses-{}.wav", std::process::id()));
         let samples: Vec<f32> = (0..TALK as usize * RATE)
             .map(|n| n as f64 / RATE as f64)
             .flat_map(|t| [(talk(t) + noise(t) * 0.005) as f32; 2])

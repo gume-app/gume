@@ -49,6 +49,8 @@ fn main() {
     #[cfg(feature = "assistant-visit")]
     return assistant::visit::run();
 
+    editor::paths::bring_old_data();
+
     // Files opened from Finder (double-click, "Open with") arrive as URLs,
     // possibly before the window exists; the shell picks them up.
     let (opened_urls, opened_receiver) = flume::unbounded::<String>();
@@ -66,12 +68,12 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 titlebar: Some(TitlebarOptions {
-                    title: Some(SharedString::from("OpenCut")),
+                    title: Some(SharedString::from("Gume")),
                     ..Default::default()
                 }),
                 // Matches the Linux menu entry, for its icon and name.
                 window_min_size: Some(size(px(960.), px(600.))),
-                app_id: Some("app.opencut.OpenCut".into()),
+                app_id: Some("io.github.gumeapp.Gume".into()),
                 window_bounds: Some(WindowBounds::Maximized(bounds)),
                 ..Default::default()
             },

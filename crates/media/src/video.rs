@@ -593,7 +593,7 @@ mod tests {
 
     #[test]
     fn a_photo_is_freed_once_scaled() {
-        let path = std::env::temp_dir().join(format!("opencut-still-{}.png", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gume-still-{}.png", std::process::id()));
         image::RgbaImage::from_pixel(64, 64, image::Rgba([255, 0, 0, 255])).save(&path).unwrap();
         let mut decoder = VideoDecoder::open(&path, 16, 16).unwrap();
         let _ = std::fs::remove_file(&path);

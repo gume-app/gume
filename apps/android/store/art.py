@@ -27,9 +27,9 @@ TAGLINES = {"pt-BR": "Corte, legende e finalize no celular", "en-US": "Cut, capt
 def app_name():
     """The one place the app is named, written as Java properties are."""
     text = (ANDROID / "gradle.properties").read_text(encoding="utf-8")
-    found = re.search(r"^opencutAppName\s*=\s*(.+?)\s*$", text, re.M)
+    found = re.search(r"^gumeAppName\s*=\s*(.+?)\s*$", text, re.M)
     if not found:
-        raise SystemExit("no opencutAppName in gradle.properties: pass --name")
+        raise SystemExit("no gumeAppName in gradle.properties: pass --name")
     return re.sub(r"\\u([0-9a-fA-F]{4})", lambda code: chr(int(code[1], 16)), found[1])
 
 

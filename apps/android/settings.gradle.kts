@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "OpenCut"
+rootProject.name = "Gume"
 include(":app")

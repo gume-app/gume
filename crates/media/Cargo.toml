@@ -1,6 +1,6 @@
 [package]
-name = "opencut-media"
-description = "Video and audio decoding for OpenCut, on FFmpeg"
+name = "gume-media"
+description = "Video and audio decoding for Gume, on FFmpeg"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

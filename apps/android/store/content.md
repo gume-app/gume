@@ -7,7 +7,7 @@ uma pergunta disser outra coisa, vale o que ela diz.
 
 | Declaração | Resposta | Motivo |
 |---|---|---|
-| Política de Privacidade | `https://st3rbenk.github.io/OpenCut/privacidade-android.html` | Depois de publicá-la. O app leva a ela em Sobre, como o Google exige |
+| Política de Privacidade | `https://gume-app.github.io/gume/privacidade-android.html` | Depois de publicá-la. O app leva a ela em Sobre, como o Google exige |
 | Anúncios | Não contém | Nenhum SDK nem anúncio próprio |
 | Detalhes de login | Todo o app funciona sem acesso especial | Não há conta |
 | Classificação do conteúdo | Questionário abaixo | |
