@@ -25,6 +25,10 @@ serde_json = "1"
 # Sockets with a file for a name, which Rust has only for Unix.
 uds_windows = "1.2.1"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# The one call to the system GPUI has no name for: see src/window_top.rs.
+objc = "0.2"
+
 [build-dependencies]
 winresource = "0.1"
 

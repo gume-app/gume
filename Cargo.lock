@@ -2521,6 +2521,7 @@ dependencies = [
  "gume-editor",
  "gume-media",
  "image",
+ "objc",
  "serde",
  "serde_json",
  "uds_windows",
