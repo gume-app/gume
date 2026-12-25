@@ -77,9 +77,10 @@ fn newest(json: &str, current: &str) -> Option<Update> {
         .map(|(_, update)| update)
 }
 
-/// Installed by the Microsoft Store, which updates the app by itself.
+/// Installed by the Microsoft Store or the Mac App Store, which update the
+/// app by themselves.
 fn from_store() -> bool {
-    cfg!(target_os = "windows")
+    cfg!(feature = "mac-store") || cfg!(target_os = "windows")
         && std::env::current_exe()
             .is_ok_and(|exe| exe.components().any(|part| part.as_os_str().eq_ignore_ascii_case("WindowsApps")))
 }

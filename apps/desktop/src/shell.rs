@@ -572,12 +572,16 @@ impl Shell {
                         this.shortcuts_open = true;
                         cx.notify();
                     })))
-                .child(menu_item("menu-assistant", Some(Icon::Bot), "Connect an assistant", None, window)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.menu_open = false;
-                        this.assistant_open = true;
-                        cx.notify();
-                    })))
+                // Assistants are other programs, which can't reach into the
+                // Mac App Store's sandbox.
+                .when(!cfg!(feature = "mac-store"), |this| {
+                    this.child(menu_item("menu-assistant", Some(Icon::Bot), "Connect an assistant", None, window)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.menu_open = false;
+                            this.assistant_open = true;
+                            cx.notify();
+                        })))
+                })
                 .child(menu_item("menu-licences", Some(Icon::Info), "Licences", None, window)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.menu_open = false;
@@ -679,6 +683,7 @@ impl Shell {
                         .child(div().text_xs().text_color(soft).child(hint)),
                 )
         };
+        let saved = if cfg!(feature = "mac-store") { "A saved .gume file" } else { "A saved .gume or .opencut file" };
         div()
             .id("home")
             .size_full()
@@ -715,7 +720,7 @@ impl Shell {
                                     .on_click(cx.listener(|this, _, window, cx| this.new_project(window, cx))),
                             )
                             .child(
-                                tile("home-open", Icon::FolderOpen, "Open project", "A saved .gume or .opencut file", false)
+                                tile("home-open", Icon::FolderOpen, "Open project", saved, false)
                                     .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
                             ),
                     )

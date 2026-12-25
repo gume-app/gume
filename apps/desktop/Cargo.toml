@@ -25,6 +25,19 @@ serde_json = "1"
 # Sockets with a file for a name, which Rust has only for Unix.
 uds_windows = "1.2.1"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", optional = true }
+objc2-foundation = { version = "0.3", optional = true, default-features = false, features = [
+  "std",
+  "NSArray",
+  "NSData",
+  "NSError",
+  "NSFileManager",
+  "NSPathUtilities",
+  "NSString",
+  "NSURL",
+] }
+
 [build-dependencies]
 winresource = "0.1"
 
@@ -32,6 +45,9 @@ winresource = "0.1"
 # Compile Metal shaders when the app starts instead of at build time, for
 # Macs with only the Command Line Tools (no `metal` compiler from Xcode).
 runtime-shaders = ["gpui/runtime_shaders"]
+# The Mac App Store's version: files through the sandbox, no notice of new
+# versions, no assistant. See packaging/macos/store/README.md.
+mac-store = ["dep:objc2", "dep:objc2-foundation"]
 # Instead of the editor, a program that checks it with a real assistant's
 # helper: see src/assistant/visit.rs.
 assistant-visit = []

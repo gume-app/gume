@@ -1,7 +1,7 @@
 //! Where the app keeps its own files: speech models, the recent projects
 //! list and the autosave, in the platform's per-user app data folder.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -67,12 +67,79 @@ fn bring(old: &std::path::Path, new: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// For a system that only lets the app at the files a person chose, and only
+/// until it closes (the Mac App Store's sandbox).
+pub struct Access {
+    /// Asks to reach a file again after the app was closed. Called for every
+    /// file of a project that is saved, so it must be quick the second time.
+    pub keep: fn(&Path),
+    /// Opens the way to a file kept before, and says where it is now.
+    pub reach: fn(&Path) -> Option<PathBuf>,
+    /// A folder on the same disk as a file, to write it in until it is whole.
+    pub workshop: fn(&Path) -> Option<PathBuf>,
+    /// The home folder of the person, not the one the app is given.
+    pub home: fn() -> Option<PathBuf>,
+}
+
+static ACCESS: OnceLock<Access> = OnceLock::new();
+
+/// Call once, before anything else. Without it every file is simply there.
+pub fn set_access(access: Access) {
+    let _ = ACCESS.set(access);
+}
+
+pub(crate) fn keep(path: &Path) {
+    if let Some(access) = ACCESS.get() {
+        (access.keep)(path);
+    }
+}
+
+/// Where a file is that some earlier run of the app used.
+pub(crate) fn reach(path: &Path) -> PathBuf {
+    ACCESS.get().and_then(|access| (access.reach)(path)).unwrap_or_else(|| path.to_path_buf())
+}
+
+/// Where to write what becomes `path` once it is whole: beside it, as moving
+/// it from another disk would copy it.
+pub(crate) fn unfinished(path: &Path, name: &str) -> PathBuf {
+    match ACCESS.get().and_then(|access| (access.workshop)(path)) {
+        Some(folder) => folder.join(name),
+        None => path.with_file_name(name),
+    }
+}
+
+/// Puts what was written at `unfinished` in its place.
+pub(crate) fn finish(unfinished: &Path, path: &Path) -> std::io::Result<()> {
+    let placed = std::fs::rename(unfinished, path);
+    if ACCESS.get().is_none() {
+        return placed;
+    }
+    // The way in may be to this one file and not to its folder.
+    let placed = placed.or_else(|_| std::fs::copy(unfinished, path).map(|_| ()));
+    discard(unfinished);
+    placed
+}
+
+/// Deletes what was not finished, and the folder made for it.
+pub(crate) fn discard(unfinished: &Path) {
+    let _ = std::fs::remove_file(unfinished);
+    if let (Some(_), Some(folder)) = (ACCESS.get(), unfinished.parent()) {
+        // Only if it is empty.
+        let _ = std::fs::remove_dir(folder);
+    }
+}
+
+fn home_dir() -> Option<PathBuf> {
+    match ACCESS.get() {
+        Some(access) => (access.home)(),
+        None => std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from),
+    }
+}
+
 /// The user's videos folder, whatever it is called ("Vídeos"), or their
 /// home folder.
 pub fn videos_dir() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map_or_else(|| PathBuf::from("."), PathBuf::from);
+    let home = home_dir().unwrap_or_else(|| PathBuf::from("."));
     let config = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
     std::fs::read_to_string(config.join("user-dirs.dirs"))
         .ok()
@@ -127,11 +194,13 @@ pub fn recent_projects() -> Vec<PathBuf> {
         .and_then(|json| serde_json::from_str::<Vec<PathBuf>>(&json).ok())
         .unwrap_or_default()
         .into_iter()
+        .map(|path| reach(&path))
         .filter(|path| path.exists())
         .collect()
 }
 
 pub fn remember_project(path: &std::path::Path) {
+    keep(path);
     let mut recent = recent_projects();
     recent.retain(|existing| existing != path);
     recent.insert(0, path.to_path_buf());
