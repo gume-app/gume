@@ -71,6 +71,9 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         cx.open_window(
             WindowOptions {
+                // On a Mac the bar moves the window itself: the system would also
+                // take a press on one of its buttons for that.
+                is_movable: !cfg!(target_os = "macos"),
                 titlebar: Some(TitlebarOptions {
                     title: Some(SharedString::from("Gume")),
                     // On these the editor's own bar is the window's top.

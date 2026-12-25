@@ -45,7 +45,7 @@ pub(crate) fn handle() -> Div {
     bar
 }
 
-/// The system only moves the window by the height of its own bar, less than ours.
+/// The system does not move this window by itself: see `is_movable` in main.rs.
 #[cfg(target_os = "macos")]
 #[allow(unexpected_cfgs)]
 fn drag_window() {
