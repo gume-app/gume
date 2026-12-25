@@ -5,7 +5,7 @@ que ninguém pode fazer no seu lugar. As decisões estão em [PLANO.md](PLANO.md
 
 ## Antes de pagar
 
-- [ ] Escolher o **identificador** definitivo (hoje `io.github.gumeapp.gume`).
+- [x] Identificador definitivo: `app.gume.studio`, o mesmo do Google Play.
 - [ ] Escolher **conta de pessoa ou de empresa**.
 - [ ] Autorizar a publicação da **política de privacidade** e do **código-fonte do FFmpeg**.
 - [ ] Separar um **vídeo seu**, para as capturas de tela.

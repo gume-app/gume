@@ -112,7 +112,7 @@ jobs:
             grep -E ' t = |error:|Test Case|SUCCEEDED|FAILED' "out/$kind.log" | tail -60 || true
             sort -n "out/$kind-memory.txt" | tail -1 | awk -v k="$kind" '{print k ": most memory " int($1/1024) " MB"}'
             xcrun xcresulttool export attachments --path "out/$kind.xcresult" --output-path "out/$kind" || true
-            home=$(xcrun simctl get_app_container "$device" io.github.gumeapp.gume data || true)
+            home=$(xcrun simctl get_app_container "$device" app.gume.studio data || true)
             cat "$home/tmp/playback.txt" || true
             # The app saved it to Photos, beside the one it was made from.
             video=

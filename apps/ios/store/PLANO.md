@@ -19,7 +19,7 @@ SwiftUI, do iOS 16 em diante. No Mac, a loja recebe o app atual (`apps/desktop`)
 
 ## Decisões que são suas
 
-1. **Identificador do app.** Está `io.github.gumeapp.gume`. Sugestão: `app.gume.studio`, o mesmo do Google Play. Depois do primeiro envio não muda mais
+1. **Identificador do app: decidido**, `app.gume.studio`, o mesmo do Google Play. Depois do primeiro envio não muda mais
    ([Apple](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/)). Um só serve para iPhone, iPad e Mac.
 2. **Conta de pessoa ou de empresa.** Na de pessoa, o seu nome legal aparece como vendedor na loja
    ([Apple](https://developer.apple.com/programs/enroll/)).

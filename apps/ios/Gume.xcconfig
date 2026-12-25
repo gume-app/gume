@@ -1,5 +1,5 @@
-// What the store asks once and keeps: decide before the first upload.
-PRODUCT_BUNDLE_IDENTIFIER = io.github.gumeapp.gume
+// The same as on Google Play. The store keeps it for good after the first upload.
+PRODUCT_BUNDLE_IDENTIFIER = app.gume.studio
 MARKETING_VERSION = 0.13.2
 // Higher with every upload.
 CURRENT_PROJECT_VERSION = 1

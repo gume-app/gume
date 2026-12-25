@@ -349,7 +349,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.gumeapp.gume.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = app.gume.studio.uitests;
 				PRODUCT_NAME = GumeUITests;
 				TEST_TARGET_NAME = Gume;
 			};
@@ -360,7 +360,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.gumeapp.gume.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = app.gume.studio.uitests;
 				PRODUCT_NAME = GumeUITests;
 				TEST_TARGET_NAME = Gume;
 			};

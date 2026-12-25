@@ -12,7 +12,8 @@
 #   INSTALLER_CERTIFICATE  "3rd Party Mac Developer Installer: …"
 #   PROFILE                the .provisionprofile of the app
 #   BUILD                  a number higher than the last one sent
-# BUNDLE_ID gives it another identifier, to try it beside an installed Gume.
+# The identifier is the store's, not the one of the Gume on GitHub. BUNDLE_ID
+# gives it another, to try it beside an installed Gume.
 set -euo pipefail
 
 version=$1 out=$2 first=$3 second=${4:-}
@@ -57,6 +58,7 @@ cp "$mac/icon.icns" "$app/Contents/Resources/icon.icns"
 plist=$app/Contents/Info.plist
 sed "s/__VERSION__/$version/g" "$mac/Info.plist" > "$plist"
 /usr/libexec/PlistBuddy \
+  -c 'Set :CFBundleIdentifier app.gume.studio' \
   -c "Set :CFBundleVersion ${BUILD:-$version}" \
   -c 'Add :LSApplicationCategoryType string public.app-category.video' \
   -c 'Add :CFBundleSupportedPlatforms array' \
