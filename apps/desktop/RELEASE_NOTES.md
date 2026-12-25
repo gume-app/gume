@@ -4,6 +4,14 @@ Gume desktop app, built with GPUI (100% Rust), decoding with FFmpeg.
 its first start brings over your recent projects, unsaved work and speech models. On Windows and Linux it takes the place
 of OpenCut; on a Mac, drag OpenCut to the Trash when you are happy with Gume.
 
+**New in 0.13.3**
+- **One bar at the top** on Mac and Windows, in place of two: the window's buttons are in Gume's own bar, and the editor
+  gets the extra room.
+- **Windows**: Gume is also in the [Microsoft Store](https://apps.microsoft.com/detail/9MSMQZC4QW5M), which shows no warning and
+  keeps it up to date. New versions can take a few days to get there.
+- **Android**: made for Android 16. **It installs beside the Gume you have and doesn't bring its projects over**: finish or
+  export them in the old one before you uninstall it. Both have the same name and icon for now.
+
 **New in 0.13.2**
 - The icon is now in shades of orange, on every system.
 - Gume has a [site](https://gume-app.github.io/gume/) and [documentation](https://gume-app.github.io/gume/docs/en.html), in English
@@ -52,8 +60,8 @@ New projects are saved as `.gume`. OpenCut doesn't open them.
 - **Linux** (x86_64, glibc 2.35 or newer, Vulkan): unpack the `.tar.gz` and run `./install.sh`, or start
   `./gume-desktop` straight from the folder
 - **Android 10+** (early preview; exporting is still being checked on some phones):
-  `Gume-…-android.apk`. It installs beside the old OpenCut app and doesn't bring its
-  projects over, so keep that one until they are finished. Before installing a later version you will have to uninstall
+  `Gume-…-android.apk`. It installs beside Gume 0.13.2 or older, and beside the old OpenCut app, and doesn't bring
+  their projects over, so keep those until they are finished. Before installing a later version you will have to uninstall
   this one, which deletes the projects in the app: the signing key still changes between versions.
 
 These builds are not code-signed yet.
