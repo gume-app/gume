@@ -8,7 +8,7 @@
     android:viewportWidth="768"
     android:viewportHeight="768">
     <path
-        android:fillColor="#F4F1F3"
+        android:fillColor="#FFF0E0"
         android:pathData="M0,0H768V768H0Z" />
     <path android:pathData="M0,0H768V768H0Z">
         <aapt:attr name="android:fillColor">
@@ -17,8 +17,8 @@
                 android:centerX="128"
                 android:centerY="128"
                 android:gradientRadius="563.2"
-                android:startColor="#FF4FFFFF"
-                android:endColor="#006EE8E8" />
+                android:startColor="#FFFF9A3D"
+                android:endColor="#00FFB066" />
         </aapt:attr>
     </path>
     <path android:pathData="M0,0H768V768H0Z">
@@ -28,8 +28,8 @@
                 android:centerX="640"
                 android:centerY="128"
                 android:gradientRadius="563.2"
-                android:startColor="#FFF7E690"
-                android:endColor="#00F7E690" />
+                android:startColor="#FFFFD873"
+                android:endColor="#00FFD873" />
         </aapt:attr>
     </path>
     <path android:pathData="M0,0H768V768H0Z">
@@ -39,8 +39,8 @@
                 android:centerX="128"
                 android:centerY="640"
                 android:gradientRadius="563.2"
-                android:startColor="#FFB9C2F2"
-                android:endColor="#00B9C2F2" />
+                android:startColor="#FFFF6B35"
+                android:endColor="#00FF6B35" />
         </aapt:attr>
     </path>
     <path android:pathData="M0,0H768V768H0Z">
@@ -50,8 +50,8 @@
                 android:centerX="640"
                 android:centerY="640"
                 android:gradientRadius="563.2"
-                android:startColor="#FFFFBDDD"
-                android:endColor="#00F9C2DD" />
+                android:startColor="#FFFFAB87"
+                android:endColor="#00FFAB87" />
         </aapt:attr>
     </path>
 </vector>

@@ -4,6 +4,11 @@ Gume desktop app, built with GPUI (100% Rust), decoding with FFmpeg.
 its first start brings over your recent projects, unsaved work and speech models. On Windows and Linux it takes the place
 of OpenCut; on a Mac, drag OpenCut to the Trash when you are happy with Gume.
 
+**New in 0.13.2**
+- The icon is now in shades of orange, on every system.
+- Gume has a [site](https://gume-app.github.io/gume/) and [documentation](https://gume-app.github.io/gume/docs/en.html), in English
+  and Portuguese.
+
 **Fixed in 0.13.1**
 - **Mac**: closing the window left Gume running with nothing to show, and opening it again brought nothing back. Closing
   now ends it, and ⌘Q works.
