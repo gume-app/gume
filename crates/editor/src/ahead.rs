@@ -879,7 +879,10 @@ pub(crate) mod tests {
         (late, begun, decoders.takes())
     }
 
+    /// At the edge of what can be kept up with, so other tests beside it would
+    /// be measured too: `cargo test -p gume-editor a_very_slow -- --ignored`.
     #[test]
+    #[ignore = "goes by the clock: needs the computer to itself"]
     fn a_very_slow_device_does_not_start_over() {
         let video = flat("very-slow", 30, 120);
         let (track, _) = one(&video);

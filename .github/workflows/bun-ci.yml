@@ -129,6 +129,10 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo test --locked -p gume-editor -p gume-desktop -p gume-assistant -p gume-android
 
+      - name: Test keeping up on a slow device, with nothing beside it
+        if: runner.os == 'Linux'
+        run: cargo test --locked -p gume-editor --lib a_very_slow -- --ignored
+
       - name: Check the desktop app
         if: runner.os != 'Linux'
         run: cargo check --locked -p gume-desktop -p gume-assistant
