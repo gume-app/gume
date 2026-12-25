@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/gume-app/gume/releases"><strong>Download</strong></a> ·
   <a href="https://github.com/gume-app/gume/issues">Report a problem</a> ·
+  <a href="https://buy.stripe.com/3cI00jg2s503eNWdW9aMU00">Support Gume</a> ·
   <a href="README.pt-BR.md">Português</a>
 </p>
 
