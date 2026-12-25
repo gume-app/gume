@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support Gume</title>
+<meta name="description" content="Give any amount you like to keep Gume, a free and open source video editor, going.">
+<meta property="og:title" content="Support Gume">
+<meta property="og:description" content="Give any amount you like to keep Gume, a free and open source video editor, going.">
+<meta property="og:image" content="https://gume-app.github.io/gume/pictures/support.png">
+<meta name="theme-color" content="#ff9a3d">
+<link rel="alternate" hreflang="pt-BR" href="https://gume-app.github.io/gume/apoiar.html">
+<link rel="alternate" hreflang="en" href="https://gume-app.github.io/gume/support.html">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="wrap top">
+<a class="brand" href="en.html"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M404 194 317 107H194l-87 87v123l87 87h123l87-87v-79H276l-58 58h112v34H181V181h149l37 37Z" transform="translate(-79 -79) scale(1.31)"/></svg>Gume</a>
+<nav><a href="docs/en.html">Documentation</a><a class="gh" href="https://github.com/gume-app/gume">GitHub</a><a href="apoiar.html" lang="pt-BR" hreflang="pt-BR">Português</a></nav>
+</header>
+<main class="wrap">
+<div class="support">
+<div>
+<h1>Help Gume keep going.</h1>
+<p class="lead">Gume is free and complete for everyone. If it helps you, give any amount you like.</p>
+<div class="amounts" role="group" aria-label="Ready amounts"><a class="btn cut" href="https://buy.stripe.com/3cI00jg2s503eNWdW9aMU00?__prefilled_amount=1000">R$&nbsp;10</a><a class="btn cut" href="https://buy.stripe.com/3cI00jg2s503eNWdW9aMU00?__prefilled_amount=2000">R$&nbsp;20</a><a class="btn cut" href="https://buy.stripe.com/3cI00jg2s503eNWdW9aMU00?__prefilled_amount=5000">R$&nbsp;50</a><a class="btn cut" href="https://buy.stripe.com/3cI00jg2s503eNWdW9aMU00?__prefilled_amount=10000">R$&nbsp;100</a></div>
+<form class="amount" action="https://buy.stripe.com/3cI00jg2s503eNWdW9aMU00">
+<label for="amount">Or choose the amount</label>
+<div><span>R$</span><input id="amount" type="number" inputmode="decimal" min="5" max="40000" step="0.01" required><button class="btn">Support</button></div>
+<input type="hidden" name="__prefilled_amount">
+</form>
+<small>By card, on Stripe’s secure page, in Brazilian reais. From R$&nbsp;5.</small>
+</div>
+<img class="cut" src="pictures/heart.svg" alt="A heart made of the clips of a timeline." width="1200" height="1200">
+</div>
+<ul class="more"><li><strong>What it is for</strong>Keeping Gume’s development going, on computers and phones.</li><li><strong>Only once</strong>It is not a subscription: you are never charged again.</li><li><strong>Nothing in return</strong>It is a voluntary contribution. Gume is the same whether you give or not.</li></ul>
+</main>
+<footer><div class="wrap">
+<nav><a href="en.html">Gume</a><a href="docs/en.html">Documentation</a><a href="https://github.com/gume-app/gume">GitHub</a></nav>
+</div></footer>
+<script>
+// Stripe takes the amount in cents.
+document.querySelector(".amount").addEventListener("submit", (event) => {
+  const fields = event.currentTarget.elements;
+  fields.__prefilled_amount.value = Math.round(fields.amount.valueAsNumber * 100);
+});
+</script>
+</body>
+</html>
