@@ -12,10 +12,19 @@
          the system turns dark in the evening, would end an export or a recording. -->
     <application
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="OpenCut"
+        android:label="@string/app_name"
         android:theme="@style/Theme.OpenCut">
+        <!-- From Android 16 on, large screens turn and resize the app whatever
+             it asks for. The editor has no layout for that yet; this keeps it
+             upright there, until the app targets Android 17. -->
+        <property
+            android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+            android:value="true" />
         <activity
             android:name=".MainActivity"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|keyboard|keyboardHidden|navigation"

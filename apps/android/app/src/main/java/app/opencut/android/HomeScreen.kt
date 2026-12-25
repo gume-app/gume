@@ -66,7 +66,7 @@ import java.io.File
 
 /** The start screen: a new project, and the saved ones. */
 @Composable
-fun HomeScreen(onNew: () -> Unit, onOpen: (File) -> Unit) {
+fun HomeScreen(onNew: () -> Unit, onOpen: (File) -> Unit, onAbout: () -> Unit) {
     val context = LocalContext.current
     var changes by remember { mutableIntStateOf(0) }
     val projects = remember(changes) { savedProjects(context) }
@@ -92,7 +92,7 @@ fun HomeScreen(onNew: () -> Unit, onOpen: (File) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(Space.md),
             verticalArrangement = Arrangement.spacedBy(Space.lg),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) { Header(onNew) }
+            item(span = { GridItemSpan(maxLineSpan) }) { Header(onNew, onAbout) }
             if (projects.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     EmptyState(
@@ -154,9 +154,17 @@ private fun projectName(context: Context, project: File): String =
     givenName(project) ?: context.getString(R.string.home_untitled)
 
 @Composable
-private fun Header(onNew: () -> Unit) {
+private fun Header(onNew: () -> Unit, onAbout: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-        Text("OpenCut", color = Palette.MutedForeground, style = MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.app_name),
+                Modifier.weight(1f),
+                color = Palette.MutedForeground,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            IconAction(R.drawable.ic_info, stringResource(R.string.about_title), onAbout, tint = Palette.MutedForeground)
+        }
         Text(
             stringResource(R.string.home_title),
             Modifier.semantics { heading() },

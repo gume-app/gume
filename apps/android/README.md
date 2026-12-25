@@ -33,6 +33,9 @@ service for it), and editing in landscape and tablet layouts.
 
 ## Building
 
+For Google Play, see [store/PASSO-A-PASSO.md](store/PASSO-A-PASSO.md) (in Portuguese). The app's name, id and links are
+set in `gradle.properties`. When `Cargo.lock` changes, `tools/rust-licences.py` updates the licences in the About screen.
+
 Needs the Android SDK and NDK, Java 17+, Rust with the `aarch64-linux-android` and
 `x86_64-linux-android` targets, [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk), and bun.
 

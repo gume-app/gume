@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_title">About</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_privacy">Privacy</string>
+    <string name="about_privacy_text">The app collects no data about you. Your videos and projects are not sent to us. The internet is used only to download the captions and Remove background models, when you ask for them.</string>
+    <string name="about_policy">Privacy policy</string>
+    <string name="about_ffmpeg" translatable="false">FFmpeg</string>
+    <string name="about_ffmpeg_text">This app uses libraries from the FFmpeg project under the LGPLv2.1. They are separate files, built from the unmodified source, and you may replace them.</string>
+    <string name="about_ffmpeg_code">FFmpeg source code</string>
+    <string name="about_code">App source code</string>
+    <string name="about_licences">Licences</string>
+    <string name="about_rust">Engine libraries and whisper.cpp</string>
+    <string name="about_others">MIT, Apache 2.0 and others</string>
+    <string name="about_open_failed">No app could open %1$s</string>
+</resources>

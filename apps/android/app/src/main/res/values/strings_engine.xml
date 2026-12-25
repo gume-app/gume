@@ -22,7 +22,7 @@
     <string name="engine_error_has_effect">This clip already has that effect</string>
     <string name="engine_error_cannot_read">Could not read that file</string>
     <string name="engine_error_cannot_open">Could not open the project</string>
-    <string name="engine_error_newer_project">This project was made by a newer OpenCut. Update the app to open it</string>
+    <string name="engine_error_newer_project">This project was made by a newer version of the app. Update the app to open it</string>
     <string name="engine_error_cannot_save">Could not save. Is the phone full?</string>
     <string name="engine_error_empty_timeline">The timeline is empty</string>
     <string name="engine_error_empty_range">The chosen stretch is empty</string>

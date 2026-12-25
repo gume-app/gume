@@ -68,7 +68,7 @@
     <string name="text_height">Altura</string>
     <string name="text_length">Comprimento</string>
     <string name="text_captions">Legendas</string>
-    <string name="text_captions_empty">Nenhuma legenda ainda. O OpenCut pode ouvir o som e escrevê-las, já no tempo certo.</string>
+    <string name="text_captions_empty">Nenhuma legenda ainda. O app pode ouvir o som e escrevê-las, já no tempo certo.</string>
     <string name="text_caption_words">Legenda</string>
     <string name="text_add_caption">Adicionar legenda na posição atual</string>
     <string name="text_caption_field">Palavras da legenda</string>

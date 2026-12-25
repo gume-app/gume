@@ -1141,7 +1141,7 @@ class Editor(private val context: Context, scope: CoroutineScope) {
         Estimate(it.getLong("bytes"), it.getInt("width"), it.getInt("height"), it.getInt("frame_rate"), it.optBoolean("needs_fine_model"))
     }
 
-    /** Moves the finished export into the gallery, under OpenCut. When that fails the file stays, to try again. */
+    /** Moves the finished export into the gallery, under the app's name. When that fails the file stays, to try again. */
     fun publish() {
         val source = exportFile ?: return
         if (publishing) return

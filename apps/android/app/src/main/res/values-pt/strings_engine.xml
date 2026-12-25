@@ -22,7 +22,7 @@
     <string name="engine_error_has_effect">Este clipe já tem esse efeito</string>
     <string name="engine_error_cannot_read">Não foi possível ler esse arquivo</string>
     <string name="engine_error_cannot_open">Não foi possível abrir o projeto</string>
-    <string name="engine_error_newer_project">Este projeto foi feito em um OpenCut mais novo. Atualize o app para abrir</string>
+    <string name="engine_error_newer_project">Este projeto foi feito em uma versão mais nova do app. Atualize o app para abrir</string>
     <string name="engine_error_cannot_save">Não foi possível salvar. O celular está cheio?</string>
     <string name="engine_error_empty_timeline">A linha do tempo está vazia</string>
     <string name="engine_error_empty_range">O trecho escolhido está vazio</string>

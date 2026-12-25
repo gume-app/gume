@@ -43,9 +43,12 @@ fun App() {
     // The path of the open project, NEW until it is first saved, or null at
     // home. Saved, so a restart by the system comes back to the same edit.
     var open by rememberSaveable { mutableStateOf<String?>(null) }
+    var about by rememberSaveable { mutableStateOf(false) }
     val path = open
-    if (path == null) {
-        HomeScreen(onNew = { open = NEW }, onOpen = { open = it.path })
+    if (path == null && about) {
+        AboutScreen(onClose = { about = false })
+    } else if (path == null) {
+        HomeScreen(onNew = { open = NEW }, onOpen = { open = it.path }, onAbout = { about = true })
     } else {
         EditorScreen(
             project = path.takeIf { it != NEW }?.let(::File),

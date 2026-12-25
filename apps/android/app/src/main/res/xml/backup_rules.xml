@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same as data_extraction_rules.xml, for Android 10 and 11. -->
+<full-backup-content>
+    <include domain="file" path="projects/" />
+    <include domain="file" path="media/" requireFlags="deviceToDeviceTransfer" />
+    <include domain="file" path="recordings/" requireFlags="deviceToDeviceTransfer" />
+</full-backup-content>
