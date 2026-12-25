@@ -1155,7 +1155,7 @@ impl Project {
     }
 
     /// Keeps unsaved work in the app data folder; clears it once saved.
-    fn autosave(&mut self) {
+    pub(crate) fn autosave(&mut self) {
         if !self.is_dirty() {
             return self.clear_autosave();
         }
