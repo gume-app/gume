@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="brand/marks/symbol-light.svg">
-    <img src="brand/marks/symbol-dark.svg" alt="" width="88">
-  </picture>
+  <img src="brand/marks/icon.svg" alt="" width="104">
 </p>
 
 <h1 align="center">Gume</h1>
