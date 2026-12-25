@@ -21,6 +21,7 @@ mod project;
 mod shell;
 mod theme;
 mod update;
+mod window_top;
 
 use shell::Shell;
 
@@ -72,7 +73,9 @@ fn main() {
             WindowOptions {
                 titlebar: Some(TitlebarOptions {
                     title: Some(SharedString::from("Gume")),
-                    ..Default::default()
+                    // On these the editor's own bar is the window's top.
+                    appears_transparent: window_top::JOINED,
+                    traffic_light_position: Some(window_top::TRAFFIC_LIGHTS),
                 }),
                 // Matches the Linux menu entry, for its icon and name.
                 window_min_size: Some(size(px(960.), px(600.))),
