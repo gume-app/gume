@@ -23,6 +23,7 @@ mod project;
 mod shell;
 mod theme;
 mod update;
+mod window_top;
 
 use shell::Shell;
 
@@ -74,9 +75,14 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         cx.open_window(
             WindowOptions {
+                // On a Mac the bar moves the window itself: the system would also
+                // take a press on one of its buttons for that.
+                is_movable: !cfg!(target_os = "macos"),
                 titlebar: Some(TitlebarOptions {
                     title: Some(SharedString::from("Gume")),
-                    ..Default::default()
+                    // On these the editor's own bar is the window's top.
+                    appears_transparent: window_top::JOINED,
+                    traffic_light_position: Some(window_top::TRAFFIC_LIGHTS),
                 }),
                 // Matches the Linux menu entry, for its icon and name.
                 window_min_size: Some(size(px(960.), px(600.))),

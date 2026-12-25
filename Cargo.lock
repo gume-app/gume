@@ -2521,6 +2521,7 @@ dependencies = [
  "gume-editor",
  "gume-media",
  "image",
+ "objc",
  "objc2",
  "objc2-foundation",
  "serde",

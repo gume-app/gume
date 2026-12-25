@@ -15,6 +15,7 @@ use crate::components::{
 use crate::panels::{Browser, Inspector, Preview, Timeline};
 use crate::project::{PreviewTool, Project};
 use crate::theme::{ActiveTheme, ThemeChoice};
+use crate::window_top;
 
 mod assistant;
 mod export_dialog;
@@ -537,7 +538,7 @@ impl Shell {
         deferred(
             menu(window)
                 .top(px(40.))
-                .left(px(8.))
+                .left(window_top::left_room(window))
                 .w(px(280.))
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                     this.menu_open = false;
@@ -762,8 +763,9 @@ impl Shell {
             .flex_none()
             .items_center()
             .gap_1()
-            .h(px(46.))
-            .px_2()
+            .h(window_top::HEIGHT)
+            .pl(window_top::left_room(window))
+            .pr(px(8.) + window_top::right_room(window))
             .child(
                 Button::new("project-menu", "Gume")
                     .with_icon(Icon::ChevronDown)
@@ -788,7 +790,8 @@ impl Shell {
                 )
             })
             .child(
-                div()
+                window_top::handle()
+                    .h_full()
                     .flex_1()
                     .flex()
                     .items_center()
@@ -1156,6 +1159,8 @@ impl Render for Shell {
             .when_some(licences, |this, dialog| this.child(dialog))
             .children(assistant)
             .children(question)
+            // Above the dialogs too: the window can always be closed.
+            .children((!fullscreen).then(|| window_top::buttons(window)).flatten())
     }
 }
 

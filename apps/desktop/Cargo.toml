@@ -37,6 +37,8 @@ objc2-foundation = { version = "0.3", optional = true, default-features = false,
   "NSString",
   "NSURL",
 ] }
+# The one call to the system GPUI has no name for: see src/window_top.rs.
+objc = "0.2"
 
 [build-dependencies]
 winresource = "0.1"

@@ -151,13 +151,7 @@ Medidas: [9866151](https://support.google.com/googleplay/android-developer/answe
 | `art/icon-512.png` | 512 × 512, PNG de 32 bits, até 1024 KB, quadrado cheio (o Google arredonda) |
 | `art/feature-1024x500-pt-BR.png` e `-en-US.png` | 1024 × 500, JPEG ou PNG de 24 bits sem transparência |
 
-> **O ícone atual não é nosso.** É o logotipo do projeto original: `brand/marks/icon.svg` é idêntico, byte a byte, ao
-> de [Gume-app/Gume](https://github.com/Gume-app/Gume), e `ic_launcher_foreground.xml` foi copiado dele.
-> A licença MIT cobre o código; ela não dá licença de marca. O Google proíbe ícones e títulos que sugiram
-> ligação com outro app ([9888374](https://support.google.com/googleplay/android-developer/answer/9888374)).
-> **Não envie `icon-512.png` à loja**: serve só de medida e prévia. Desenhe outro ícone em
-> `res/drawable/ic_launcher_foreground.xml` (e o fundo) e rode `art.py` de novo. O gradiente das capas também vem do
-> ícone atual e muda junto. As capas atuais dizem "Gume": refaça com o nome escolhido.
+Os três saem de `art.py`, a partir do ícone do aplicativo: se ele mudar, rode de novo.
 
 Texto alternativo da capa (até 140 caracteres): "Nome do app sobre uma linha do tempo com legendas, clipes e som." /
 "App name over a timeline with captions, clips and sound."
@@ -185,4 +179,6 @@ autorização**; bateria e notificações discretas. Não mostre a tela de Forma
 todas depois da troca de nome e ícone. Tablet, dobrável e Chromebook são séries à parte e podem ficar para depois: o app
 ainda não tem tela própria para eles.
 
-**Situação**: nenhuma captura foi feita ainda.
+**Situação**: 6 por idioma em `art/screens/`, feitas na 0.13.2 em um Android 16 simulado de 1080 × 1920, com paisagens
+desenhadas para isso: editor, textos, filtros, transição, velocidade e exportar. Faltam, se quiser completar as 8, remover
+fundo e legendas automáticas: pedem um vídeo de uma pessoa falando, sua ou com autorização.

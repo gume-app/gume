@@ -54,7 +54,7 @@ val shrink = forPlay || findProperty("gumeShrink") == "true"
 android {
     // Not the id in the store: the engine's JNI names have it, so it stays in a rename.
     namespace = "app.opencut.android"
-    compileSdk = 35
+    compileSdk = 36
 
     // The one the engine was built with, to strip its symbols: a third of it.
     // Without the exact version Gradle only warns, and packages them as they are.
@@ -69,7 +69,7 @@ android {
         applicationId = appId
         // Saving to the gallery needs no permission from Android 10 on.
         minSdk = 29
-        targetSdk = 35
+        targetSdk = 36
         versionName = appVersion
         versionCode = appVersion.split(".").fold(0) { code, part -> code * 100 + part.toInt() }
         resValue("string", "app_name", "\"" + appName.replace("\\", "\\\\").replace("'", "\\'") + "\"")

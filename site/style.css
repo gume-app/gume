@@ -95,7 +95,8 @@ img{display:block;max-width:100%;height:auto}
 .files strong{font-size:1.25rem;letter-spacing:-.02em}
 .files .meta{color:var(--night-soft);font-size:.95rem}
 .files .links{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
-.files .links a:first-child{font-weight:700;color:var(--gold)}
+.files .links .main{font-weight:700;color:var(--gold)}
+.store{display:block;border-radius:5px}
 .files a:focus-visible{outline-color:var(--gold)}
 .first{margin-top:34px;display:grid;gap:0;max-width:760px}
 details{border-top:2px solid var(--ink);padding:14px 0}
