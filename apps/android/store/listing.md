@@ -179,4 +179,6 @@ autorização**; bateria e notificações discretas. Não mostre a tela de Forma
 todas depois da troca de nome e ícone. Tablet, dobrável e Chromebook são séries à parte e podem ficar para depois: o app
 ainda não tem tela própria para eles.
 
-**Situação**: nenhuma captura foi feita ainda.
+**Situação**: 6 por idioma em `art/screens/`, feitas na 0.13.2 em um Android 16 simulado de 1080 × 1920, com paisagens
+desenhadas para isso: editor, textos, filtros, transição, velocidade e exportar. Faltam, se quiser completar as 8, remover
+fundo e legendas automáticas: pedem um vídeo de uma pessoa falando, sua ou com autorização.

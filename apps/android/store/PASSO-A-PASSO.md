@@ -7,16 +7,13 @@ podem mudar um pouco na tela. **(Só você)** marca o que ninguém pode fazer no
 
 | Falta | Quem resolve |
 |---|---|
-| **Android 16 (API 36)**. Desde 31/08/2026 um app novo só é aceito se mirar a API 36; a prorrogação ia até 01/11/2026 ([regra](https://support.google.com/googleplay/android-developer/answer/11926878)). O app mira a 35 | Programação, com o seu OK para baixar uma versão nova do AGP, a ferramenta que monta o app: ele está na 8.7.3 e a API 36 pede no mínimo a [8.9.1](https://developer.android.com/build/releases/about-agp). O SDK 36 já está neste computador, e o Gradle atual (8.11.1) serve. Depois, testar de novo as bordas da tela, o gesto de voltar e telas grandes |
 | **Páginas de memória de 16 KB**, exigidas de quem mira o Android 15 ou mais ([regra](https://developer.android.com/guide/practices/page-sizes)). As do FFmpeg foram recompiladas em 24/12/2026 e passam na conferência | Testar num aparelho: abrir, ver e exportar vídeos. O pacote não é montado com bibliotecas antigas |
 | **Código-fonte do FFmpeg publicado** junto do app, que a licença dele pede | Você autoriza publicar, veja [licencas.md](licencas.md) |
-| **Teste do app reduzido pelo R8**, que só o pacote da loja usa e nunca foi aberto num aparelho | Programação, com `-PgumeShrink=true` |
-| **Capturas de tela** | Depois do nome e do ícone, veja [listing.md](listing.md) |
 
 ## 1. Decisões suas
 
 1. **Nome.** Escolhido: Gume, com ícone próprio.
-2. **Nome do pacote** (`applicationId`): hoje `io.github.gumeapp.gume`. **É para sempre**: não muda nem se reaproveita depois
+2. **Nome do pacote** (`applicationId`): `app.gume.studio`. **É para sempre**: não muda nem se reaproveita depois
    ([9859152](https://support.google.com/googleplay/android-developer/answer/9859152)).
 3. **E-mail de contato**, que fica público.
 
@@ -179,7 +176,7 @@ pastas `Movies/`, `Pictures/` e `Music/`, e o pacote na loja. O build recusa um 
 À mão:
 
 - [ ] Ícone: `res/drawable/ic_launcher_foreground.xml` e `ic_launcher_background.xml`; depois `store/art.py`
-- [ ] Capturas de tela
+- [x] Capturas de tela
 - [ ] `site/privacidade-android.html`: título, os dois cabeçalhos e as aberturas. O Google exige nela o nome do app ou do desenvolvedor da loja; `check-listing.py` acusa se faltar
 - [ ] `gumePrivacyUrl` e `gumeSourceUrl`, no mesmo `gradle.properties`, se o site ou o repositório mudarem de endereço
 - [ ] Vídeos já exportados continuam em `Movies/Gume`; os novos vão para a pasta nova
