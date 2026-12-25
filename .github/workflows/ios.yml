@@ -63,12 +63,12 @@ jobs:
           path: .cache/media
           key: ffmpeg-ios-${{ runner.arch }}-${{ hashFiles('crates/media/setup/**') }}
 
-      # nasm is for FFmpeg's fast code on Intel, ffmpeg makes the test video.
-      - name: Get the tools
+      - name: Make the test video, and the tool that checks the exported one
         run: |
-          for tool in nasm ffmpeg; do command -v $tool || brew install --quiet $tool; done
           xcodebuild -version
-          xcrun simctl list runtimes
+          mkdir -p out
+          for tool in make-video check-export; do swiftc apps/ios/tools/$tool.swift -o "$RUNNER_TEMP/$tool"; done
+          "$RUNNER_TEMP/make-video" out/test.mp4
 
       - name: Build the engine for simulators
         run: apps/ios/build-engine.sh iphonesimulator
@@ -83,9 +83,6 @@ jobs:
 
       - name: Edit and export on an iPhone and an iPad
         run: |
-          mkdir -p out
-          ffmpeg -v error -f lavfi -i testsrc2=size=1080x1920:rate=30:duration=12 \
-            -f lavfi -i sine=frequency=440:duration=12 -c:v libx264 -pix_fmt yuv420p -c:a aac out/test.mp4
           failed=0
           for kind in iPhone iPad; do
             # The biggest ones: their pictures are the size the store asks for.
@@ -106,7 +103,7 @@ jobs:
             home=$(xcrun simctl get_app_container "$device" io.github.gumeapp.gume data || true)
             cat "$home/tmp/playback.txt" || true
             video=$(ls "$home/Library/Caches/Gume exports/"*.mp4 | head -1)
-            swift apps/ios/tools/check-export.swift "$video" || failed=1
+            "$RUNNER_TEMP/check-export" "$video" || failed=1
             cp "$video" "out/$kind-exported.mp4" || true
             xcrun xcresulttool export attachments --path "out/$kind.xcresult" --output-path "out/$kind" || true
             xcrun simctl shutdown "$device"

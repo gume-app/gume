@@ -5,7 +5,7 @@
 #   apps/ios/build-engine.sh iphonesimulator   # this Mac's simulators
 #   apps/ios/build-engine.sh iphoneos          # iPhones and iPads
 #
-# Needs Xcode, bun, nasm on an Intel Mac, and the Rust target it names.
+# Needs Xcode, bun and the Rust target it names.
 # FFmpeg becomes a framework for each library: the App Store takes nothing
 # else, and they stay apart from the app, as the LGPL asks.
 set -euo pipefail
