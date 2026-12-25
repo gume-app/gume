@@ -18,7 +18,7 @@
   <a href="README.pt-BR.md">Português</a>
 </p>
 
-![The Gume editor, with the library, the preview, the inspector and the timeline](apps/desktop/packaging/windows/store/listing/1-editor-dark.png)
+![The Gume editor, with the library, the preview, the inspector and the timeline](brand/pictures/editor.png)
 
 ## Download
 

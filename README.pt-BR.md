@@ -18,7 +18,7 @@
   <a href="README.md">English</a>
 </p>
 
-![O editor do Gume, com a biblioteca, a prévia, os ajustes e a linha do tempo](apps/desktop/packaging/windows/store/listing/1-editor-dark.png)
+![O editor do Gume, com a biblioteca, a prévia, os ajustes e a linha do tempo](brand/pictures/editor.png)
 
 ## Baixar
 
