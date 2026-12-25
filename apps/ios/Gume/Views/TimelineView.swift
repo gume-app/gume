@@ -94,6 +94,8 @@ struct TimelineView: View {
             .simultaneousGesture(pinch)
             .onChange(of: rows.count) { _ in down = min(down, max(whole - room, 0)) }
         }
+        // Kept as a group: its name would replace those of the clips in it.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("timeline")
     }
 
