@@ -25,7 +25,7 @@ actions!(
     gume,
     [
         SelectAll, SplitClip, SplitAll, Undo, Redo, NewProject, OpenProject, SaveProject, SaveProjectAs, Copy,
-        Cut, Paste, Duplicate, DetachAudio, ExportVideo, Quit
+        Cut, Paste, Duplicate, DetachAudio, ExportVideo, OpenPrivacy, Quit
     ]
 );
 
@@ -59,7 +59,13 @@ pub(crate) fn bind_keys(cx: &mut App) {
 pub(crate) fn end_like_a_mac_app(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-    cx.set_menus(vec![Menu { name: "Gume".into(), items: vec![MenuItem::action("Quit Gume", Quit)] }]);
+    let mut items = vec![MenuItem::action("Quit Gume", Quit)];
+    if cfg!(feature = "mac-store") {
+        // The store wants the policy within reach inside the app.
+        cx.on_action(|_: &OpenPrivacy, cx| cx.open_url("https://gume-app.github.io/gume/privacidade-ios.html"));
+        items.splice(0..0, [MenuItem::action("Privacy Policy", OpenPrivacy), MenuItem::separator()]);
+    }
+    cx.set_menus(vec![Menu { name: "Gume".into(), items }]);
     cx.on_window_closed(|cx| {
         if cx.windows().is_empty() {
             cx.quit();

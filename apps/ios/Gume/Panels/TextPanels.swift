@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct WordsPanel: View {
     @ObservedObject var editor: Editor
@@ -214,10 +215,61 @@ struct CaptionsPanel: View {
             editor.edit("add_caption", ["at": editor.playhead, "text": String(localized: "New caption")])
         } label: { Label("Add a caption here", systemImage: "plus") }
         .buttonStyle(FilledButton(isMain: false))
+        SubtitleFiles(editor: editor)
+        if !editor.timeline.captions.isEmpty { FindAndReplace(editor: editor) }
         if editor.timeline.captions.isEmpty { Hint("No captions yet. Automatic captions writes them from the speech.") }
         LazyVStack(spacing: 8) {
             ForEach(editor.timeline.captions) { CaptionRow(editor: editor, item: $0) }
         }
+    }
+}
+
+private struct SubtitleFiles: View {
+    @ObservedObject var editor: Editor
+    @State private var isPicking = false
+    @State private var written: URL?
+
+    var body: some View {
+        HStack {
+            Button("Import an SRT file") { isPicking = true }
+                .fileImporter(isPresented: $isPicking, allowedContentTypes: [UTType(filenameExtension: "srt") ?? .plainText, .plainText]) {
+                    if case .success(let file) = $0 { editor.importSubtitles(file) }
+                }
+            if let written {
+                ShareLink(item: written) { Label("Share", systemImage: "square.and.arrow.up") }
+            } else if !editor.timeline.captions.isEmpty {
+                Button("Export an SRT file") { Task { written = await editor.exportSubtitles() } }
+            }
+        }
+        .buttonStyle(FilledButton(isMain: false))
+        // An edit makes the file old.
+        .onChange(of: editor.timeline.edits) { _ in written = nil }
+        if !editor.timeline.captions.isEmpty { Hint("Importing replaces the captions there are now. Undo brings them back.") }
+    }
+}
+
+private struct FindAndReplace: View {
+    @ObservedObject var editor: Editor
+    @State private var find = ""
+    @State private var with = ""
+    @State private var matchCase = false
+    @State private var changed: Int?
+
+    var body: some View {
+        DisclosureGroup("Find and replace") {
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("Find", text: $find).textFieldStyle(.roundedBorder)
+                TextField("Replace with", text: $with).textFieldStyle(.roundedBorder)
+                Toggle("Match upper and lower case", isOn: $matchCase)
+                Button("Replace all") {
+                    Task { changed = await editor.replaceText(find, with: with, matchCase: matchCase) }
+                }
+                .buttonStyle(FilledButton(isMain: false)).disabled(find.isEmpty)
+                if let changed { Hint("\(changed) replaced") }
+            }
+            .padding(.top, 8)
+        }
+        .tint(Palette.foreground)
     }
 }
 

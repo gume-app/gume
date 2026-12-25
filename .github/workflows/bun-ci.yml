@@ -136,3 +136,7 @@ jobs:
       - name: Check the desktop app
         if: runner.os != 'Linux'
         run: cargo check --locked -p gume-desktop -p gume-assistant
+
+      - name: Check the desktop app of the Mac App Store
+        if: runner.os == 'macOS'
+        run: cargo check --locked -p gume-desktop --features gume-desktop/mac-store

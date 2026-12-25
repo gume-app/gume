@@ -227,3 +227,15 @@
 "Your projects" = "Seus projetos";
 "Your text" = "Seu texto";
 "Zoom" = "Zoom";
+"%lld replaced" = "%lld substituídas";
+"Export an SRT file" = "Exportar SRT";
+"Find and replace" = "Localizar e substituir";
+"Find the file" = "Localizar o arquivo";
+"Find" = "Localizar";
+"Import an SRT file" = "Importar SRT";
+"Importing replaces the captions there are now. Undo brings them back." = "Importar substitui as legendas atuais. Desfazer traz elas de volta.";
+"Match upper and lower case" = "Diferenciar maiúsculas de minúsculas";
+"Remove, with its clips" = "Remover, com os clipes dela";
+"Replace all" = "Substituir tudo";
+"Replace with" = "Substituir por";
+"captions" = "legendas";

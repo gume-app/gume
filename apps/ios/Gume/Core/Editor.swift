@@ -359,6 +359,41 @@ final class Editor: ObservableObject {
         }
     }
 
+    /// A file that was lost, found by the person.
+    func relink(_ media: Media, to file: URL) {
+        importing += 1
+        Task {
+            if let ours = try? await Task.detached(operation: { try Files.bring(file) }).value {
+                let answer = await run("relink", ["media": media.id, "path": ours.path])
+                if answer["error"].isThere { Files.discard(ours) } else { await save() }
+            } else {
+                message = String(localized: "\(1) files could not be read")
+            }
+            importing -= 1
+        }
+    }
+
+    // MARK: Subtitle files
+
+    func importSubtitles(_ file: URL) {
+        Task {
+            let isOurs = file.startAccessingSecurityScopedResource()
+            await run("import_srt", ["path": file.path])
+            if isOurs { file.stopAccessingSecurityScopedResource() }
+        }
+    }
+
+    /// Written where exports go, to be shared from there.
+    func exportSubtitles() async -> URL? {
+        let file = Files.caches.appendingPathComponent(String(localized: "captions") + ".srt")
+        return (await run("export_srt", ["path": file.path]))["error"].isThere ? nil : file
+    }
+
+    /// How many were changed.
+    func replaceText(_ find: String, with: String, matchCase: Bool) async -> Int {
+        (await run("replace_text", ["find": find, "with": with, "match_case": matchCase]))["result"]["count"].int ?? 0
+    }
+
     func replace(_ clip: Clip, with file: URL) { edit("replace_media", ["id": clip.id, "path": file.path]) }
 
     @discardableResult

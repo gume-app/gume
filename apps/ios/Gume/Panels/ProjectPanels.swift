@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct FormatPanel: View {
     @ObservedObject var editor: Editor
@@ -47,15 +48,24 @@ private struct MediaCard: View {
     @ObservedObject var editor: Editor
     @ObservedObject var pictures: Pictures
     let media: Media
+    @State private var isFinding = false
+    @State private var isNaming = false
+    @State private var name = ""
 
     var body: some View {
         Menu {
+            if media.isMissing { Button("Find the file") { isFinding = true } }
             if media.hasVideo {
                 Button("Add at the end") { add(.main) }
                 Button("Insert here") { add(.insert) }
                 Button("As an overlay") { add(.overlay) }
             }
             if media.hasAudio { Button("Only the sound") { add(.audio) } }
+            Button("Rename") {
+                name = media.name
+                isNaming = true
+            }
+            Button("Remove, with its clips", role: .destructive) { editor.edit("remove_media", ["media": media.id]) }
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 ZStack {
@@ -73,6 +83,14 @@ private struct MediaCard: View {
                     .foregroundColor(media.isMissing ? Palette.destructive : Palette.muted)
             }
             .foregroundColor(Palette.foreground)
+        }
+        .fileImporter(isPresented: $isFinding, allowedContentTypes: [.movie, .audio, .image]) {
+            if case .success(let file) = $0 { editor.relink(media, to: file) }
+        }
+        .alert("Rename", isPresented: $isNaming) {
+            TextField("Name", text: $name)
+            Button("OK") { if !name.isEmpty { editor.edit("rename_media", ["media": media.id, "name": name]) } }
+            Button("Cancel", role: .cancel) {}
         }
         .onAppear { if media.hasVideo { pictures.readThumbnail(of: media.id) } }
     }

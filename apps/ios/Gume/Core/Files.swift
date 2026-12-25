@@ -25,8 +25,13 @@ enum Files {
         // Tried on a Mac outside a sandbox, these would be the person's folders.
         precondition(NSHomeDirectory().contains("/Library/Containers/"), "Gume only runs in a sandbox")
         #endif
-        let folders = [data, media, projects, caches]
+        // Models can be downloaded again: they stay out of iCloud's backup.
+        var models = data.appendingPathComponent("models", isDirectory: true)
+        let folders = [data, media, models, projects, caches]
         for folder in folders { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? models.setResourceValues(values)
         offerFonts()
     }
 

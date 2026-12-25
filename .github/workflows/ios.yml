@@ -23,10 +23,15 @@ permissions:
 
 jobs:
   simulators:
-    name: iPhone and iPad simulators
-    # The one with Xcode 27; only Apple silicon has it.
-    runs-on: xcode-27
-    timeout-minutes: 60
+    name: iPhone and iPad simulators (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # Xcode 27, on Apple silicon, is what the store asks for from April
+        # 2027; those machines may be long in coming. The Intel one has Xcode 26.
+        os: [macos-26-intel, xcode-27]
     env:
       CARGO_TERM_COLOR: always
     defaults:
@@ -48,7 +53,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ steps.pins.outputs.rust }}
-          targets: aarch64-apple-ios-sim,aarch64-apple-ios
+          targets: aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-ios
 
       - uses: Swatinem/rust-cache@v2
 
@@ -56,10 +61,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/media
-          key: ffmpeg-ios-${{ hashFiles('crates/media/setup/**') }}
+          key: ffmpeg-ios-${{ runner.arch }}-${{ hashFiles('crates/media/setup/**') }}
 
-      - name: Get a program to make the test video with
-        run: brew list ffmpeg >/dev/null 2>&1 || brew install --quiet ffmpeg
+      # nasm is for FFmpeg's fast code on Intel, ffmpeg makes the test video.
+      - name: Get the tools
+        run: |
+          for tool in nasm ffmpeg; do command -v $tool || brew install --quiet $tool; done
+          xcodebuild -version
+          xcrun simctl list runtimes
 
       - name: Build the engine for simulators
         run: apps/ios/build-engine.sh iphonesimulator
@@ -69,7 +78,7 @@ jobs:
           cd apps/ios
           xcodebuild build-for-testing -project Gume.xcodeproj -scheme Gume \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/derived \
-            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet
+            ARCHS=$(uname -m) CODE_SIGNING_ALLOWED=NO -quiet
           du -sh build/derived/Build/Products/Release-iphonesimulator/Gume.app
 
       - name: Edit and export on an iPhone and an iPad
@@ -79,8 +88,11 @@ jobs:
             -f lavfi -i sine=frequency=440:duration=12 -c:v libx264 -pix_fmt yuv420p -c:a aac out/test.mp4
           failed=0
           for kind in iPhone iPad; do
-            device=$(xcrun simctl list devices available -j |
-              jq -r --arg kind "$kind" '[.devices | to_entries | sort_by(.key) | reverse[] | .value[] | select(.name | startswith($kind))][0].udid')
+            # The biggest ones: their pictures are the size the store asks for.
+            [ $kind = iPhone ] && wanted='iPhone.*Pro Max' || wanted='iPad Pro 13'
+            device=$(xcrun simctl list devices available -j | jq -r --arg kind "$kind" --arg wanted "$wanted" \
+              '[.devices | to_entries | sort_by(.key) | reverse[] | .value[]] |
+               (map(select(.name | test($wanted))) + map(select(.name | startswith($kind))))[0].udid')
             xcrun simctl boot "$device"
             xcrun simctl bootstatus "$device" -b >/dev/null
             xcrun simctl addmedia "$device" out/test.mp4
@@ -115,7 +127,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-simulators
+          name: ios-simulators-${{ matrix.os }}
           path: |
             out
             !out/*.xcresult
