@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use gpui::{
-    App, Context, Entity, FocusHandle, FontWeight, KeyBinding, KeyDownEvent, PathPromptOptions,
-    PromptLevel, SharedString, Window, actions, deferred, div, prelude::*, px,
+    App, Context, Entity, FocusHandle, FontWeight, KeyBinding, KeyDownEvent, Menu, MenuItem,
+    PathPromptOptions, PromptLevel, SharedString, Window, actions, deferred, div, prelude::*, px,
 };
 
 use crate::assets::{FONT, Icon};
@@ -25,7 +25,7 @@ actions!(
     gume,
     [
         SelectAll, SplitClip, SplitAll, Undo, Redo, NewProject, OpenProject, SaveProject, SaveProjectAs, Copy,
-        Cut, Paste, Duplicate, DetachAudio, ExportVideo
+        Cut, Paste, Duplicate, DetachAudio, ExportVideo, Quit
     ]
 );
 
@@ -51,6 +51,21 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-e", ExportVideo, Some(KEY_CONTEXT)),
     ]);
     crate::components::bind_text_input_keys(cx);
+}
+
+/// What a Mac leaves to the app and other systems do by themselves: ⌘Q, with
+/// its menu, and ending with the only window. Without it the app would go on
+/// with nothing to show, and opening it again would bring nothing back.
+pub(crate) fn end_like_a_mac_app(cx: &mut App) {
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+    cx.set_menus(vec![Menu { name: "Gume".into(), items: vec![MenuItem::action("Quit Gume", Quit)] }]);
+    cx.on_window_closed(|cx| {
+        if cx.windows().is_empty() {
+            cx.quit();
+        }
+    })
+    .detach();
 }
 
 /// The keyboard shortcuts, as listed by the ? button.
@@ -242,6 +257,18 @@ impl Shell {
                 });
                 let _ = this.update(cx, |this, cx| this.leave_home(cx));
             }
+        })
+        .detach();
+
+        // What changed since the last autosave, for the next start to offer.
+        let closing = project.downgrade();
+        window.on_window_should_close(cx, move |_, cx| {
+            let _ = closing.update(cx, |project, _| project.autosave());
+            true
+        });
+        cx.on_app_quit(|this: &mut Self, cx| {
+            this.project.update(cx, |project, _| project.autosave());
+            async {}
         })
         .detach();
 

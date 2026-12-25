@@ -4,7 +4,12 @@ Gume desktop app, built with GPUI (100% Rust), decoding with FFmpeg.
 its first start brings over your recent projects, unsaved work and speech models. On Windows and Linux it takes the place
 of OpenCut; on a Mac, drag OpenCut to the Trash when you are happy with Gume.
 
-**New in this version**
+**Fixed in 0.13.1**
+- **Mac**: closing the window left Gume running with nothing to show, and opening it again brought nothing back. Closing
+  now ends it, and ⌘Q works.
+- Work not saved is kept at the moment you close, on every system, and offered at the next start.
+
+**New in 0.13**
 - **Cut pauses**: finds the silences in a talk and takes them out of every track at once, with music playing on.
 - **Your own assistant can edit for you**: connect Claude, ChatGPT, VS Code or LM Studio from the menu, and ask for things
   like "cut the pauses, add captions and make it vertical". Off until you turn it on. You see each request, and can stop

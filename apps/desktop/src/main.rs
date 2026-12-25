@@ -64,6 +64,9 @@ fn main() {
     application.run(move |cx: &mut App| {
         assets::load_fonts(cx);
         shell::bind_keys(cx);
+        if cfg!(target_os = "macos") {
+            shell::end_like_a_mac_app(cx);
+        }
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         cx.open_window(
             WindowOptions {
