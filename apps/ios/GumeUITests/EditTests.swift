@@ -97,9 +97,15 @@ final class EditTests: XCTestCase {
         keep("0-picker")
         XCTAssertTrue(video.exists, "the video is in the picker")
         video.tap()
-        let add = app.buttons["Add"].firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout: 10))
-        add.tap()
+        // The editor behind has an "Add" too: the picker's is the one in reach.
+        let adds = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add' OR label == 'Done'"))
+        var add: XCUIElement?
+        wait(15, "the picker can be confirmed") {
+            add = adds.allElementsBoundByIndex.last { $0.isHittable && $0.isEnabled && $0.identifier != "add-first" }
+            return add != nil
+        }
+        add?.tap()
+        keep("1-picked")
     }
 
     private func allowPhotos() {
