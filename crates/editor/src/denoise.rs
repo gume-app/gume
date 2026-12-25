@@ -234,7 +234,7 @@ mod tests {
                 [hiss + if on { tone } else { 0.0 }; 2]
             })
             .collect();
-        let path = std::env::temp_dir().join(format!("opencut-hiss-{}.wav", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gume-hiss-{}.wav", std::process::id()));
         let mut wav = WavWriter::create(&path, RATE, 2).unwrap();
         wav.write(&samples).unwrap();
         wav.finish().unwrap();

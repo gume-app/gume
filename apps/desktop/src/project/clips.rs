@@ -26,6 +26,29 @@ impl DropPlace {
 
 const LOCKED: &str = "It can't go there: that track is locked or of another kind";
 
+/// What a track is called.
+pub(super) fn track_name(video: &VideoTrack, track: TrackId) -> String {
+    let id = match track {
+        TrackId::Main => {
+            let name = &video.main_track().name;
+            return if name.is_empty() { "Main track".into() } else { name.clone() };
+        }
+        TrackId::Lane(id) => id,
+    };
+    let lanes = video.lanes();
+    let Some(found) = lanes.iter().find(|lane| lane.id == id) else {
+        return "Track".into();
+    };
+    if !found.name.is_empty() {
+        return found.name.clone();
+    }
+    let number = lanes.iter().filter(|lane| lane.kind == found.kind).position(|lane| lane.id == id).unwrap_or(0) + 1;
+    match found.kind {
+        LaneKind::Video => format!("Overlay {number}"),
+        LaneKind::Audio => format!("Audio {number}"),
+    }
+}
+
 impl Project {
     /// Puts media from the library where it is dropped, starting at `time`
     /// (on the main track: between the clips there). Media that doesn't
@@ -370,25 +393,7 @@ impl Project {
 
     /// What a track is called: the name it was given, or "Overlay 2".
     pub(crate) fn track_name(&self, track: TrackId) -> String {
-        let id = match track {
-            TrackId::Main => {
-                let name = &self.video.main_track().name;
-                return if name.is_empty() { "Main track".into() } else { name.clone() };
-            }
-            TrackId::Lane(id) => id,
-        };
-        let lanes = self.video.lanes();
-        let Some(found) = lanes.iter().find(|lane| lane.id == id) else {
-            return "Track".into();
-        };
-        if !found.name.is_empty() {
-            return found.name.clone();
-        }
-        let number = lanes.iter().filter(|lane| lane.kind == found.kind).position(|lane| lane.id == id).unwrap_or(0) + 1;
-        match found.kind {
-            LaneKind::Video => format!("Overlay {number}"),
-            LaneKind::Audio => format!("Audio {number}"),
-        }
+        track_name(&self.video, track)
     }
 
     pub(crate) fn set_track_hidden(&mut self, track: TrackId, hidden: bool, cx: &mut Context<Self>) {

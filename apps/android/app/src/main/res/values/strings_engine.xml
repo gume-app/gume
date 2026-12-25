@@ -22,12 +22,13 @@
     <string name="engine_error_has_effect">This clip already has that effect</string>
     <string name="engine_error_cannot_read">Could not read that file</string>
     <string name="engine_error_cannot_open">Could not open the project</string>
-    <string name="engine_error_newer_project">This project was made by a newer OpenCut. Update the app to open it</string>
+    <string name="engine_error_newer_project">This project was made by a newer version of the app. Update the app to open it</string>
     <string name="engine_error_cannot_save">Could not save. Is the phone full?</string>
     <string name="engine_error_empty_timeline">The timeline is empty</string>
     <string name="engine_error_empty_range">The chosen stretch is empty</string>
     <string name="engine_error_cancelled">Cancelled</string>
-    <string name="engine_error_download">Could not download the speech model. Check your connection</string>
+    <string name="engine_error_download">Could not download the model. Check your connection</string>
+    <string name="engine_error_fine_model_missing">The Fine quality of Remove background has to be downloaded first. Download it, or choose Fast for these clips</string>
     <string name="engine_error_busy">Wait for the current one to finish</string>
     <string name="engine_error_crashed">Something went wrong. Your edit is safe</string>
     <string name="engine_error_other">Something went wrong: %s</string>
@@ -210,6 +211,8 @@
         <item>caption_qualities.Fast=Faster</item>
         <item>caption_qualities.Better=Better</item>
         <item>caption_qualities.Best=Best</item>
+        <item>cutout_qualities.Fast=Fast</item>
+        <item>cutout_qualities.Fine=Fine</item>
         <item>formats.Mp4=Video (MP4)</item>
         <item>formats.Hevc=Smaller video (HEVC)</item>
         <item>formats.M4a=Sound only (M4A)</item>

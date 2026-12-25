@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenCut Desktop: editor de vídeo livre para Windows, macOS e Linux</title>
-<meta name="description" content="Baixe o OpenCut Desktop: timeline com várias faixas, legendas automáticas no seu computador, cor, chroma key e exportação até 4K. Grátis e de código aberto.">
-<meta property="og:title" content="OpenCut Desktop">
+<title>Gume Desktop: editor de vídeo livre para Windows, macOS e Linux</title>
+<meta name="description" content="Baixe o Gume Desktop: timeline com várias faixas, legendas automáticas no seu computador, cor, chroma key e exportação até 4K. Grátis e de código aberto.">
+<meta property="og:title" content="Gume Desktop">
 <meta property="og:description" content="Editor de vídeo livre para Windows, macOS e Linux.">
 <meta property="og:type" content="website">
 <meta name="color-scheme" content="light dark">
@@ -15,9 +15,9 @@
 <body>
 <a class="skip" href="#baixar" data-t="skip">Ir para os downloads</a>
 <header class="top wrap">
-  <a class="brand" href="./"><svg viewBox="0 0 400 400" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M400 117.163V282.838L282.838 400H117.163L0 282.838V117.163L117.163 0H282.838L400 117.163ZM100 100V300H300V100H100Z"/></svg>OpenCut Desktop</a>
+  <a class="brand" href="./"><img src="icon.png" width="28" height="28" alt="">Gume Desktop</a>
   <nav>
-    <a href="https://github.com/St3rbenK/OpenCut" data-t="source">Código no GitHub</a>
+    <a href="https://github.com/gume-app/gume" data-t="source">Código no GitHub</a>
     <button type="button" id="lang" lang="en">English</button>
   </nav>
 </header>
@@ -32,34 +32,34 @@
     <div class="panel">
       <div class="panel-head">
         <h2 id="dl" data-t="download">Baixar</h2>
-        <p id="version" aria-live="polite"><a href="https://github.com/St3rbenK/OpenCut/releases" data-t="seeAll">Ver todas as versões</a></p>
+        <p id="version" aria-live="polite"><a href="https://github.com/gume-app/gume/releases" data-t="seeAll">Ver todas as versões</a></p>
       </div>
       <div class="ruler" aria-hidden="true"></div>
       <ul class="tracks">
         <li data-os="windows">
           <span class="track">Windows</span>
-          <a class="clip" href="https://github.com/St3rbenK/OpenCut/releases"><strong data-t="winGet">Baixar para Windows</strong><span class="meta" data-t="winNeeds">Windows 10 ou 11, 64 bits</span></a>
+          <a class="clip" href="https://github.com/gume-app/gume/releases"><strong data-t="winGet">Baixar para Windows</strong><span class="meta" data-t="winNeeds">Windows 10 ou 11, 64 bits</span></a>
           <a class="alt" hidden data-t="winAlt">Versão portátil (.zip)</a>
         </li>
         <li data-os="macos">
           <span class="track">macOS</span>
-          <a class="clip" href="https://github.com/St3rbenK/OpenCut/releases"><strong data-t="macGet">Baixar para macOS</strong><span class="meta" data-t="macNeeds">macOS 11 ou mais novo, Apple silicon e Intel</span></a>
+          <a class="clip" href="https://github.com/gume-app/gume/releases"><strong data-t="macGet">Baixar para macOS</strong><span class="meta" data-t="macNeeds">macOS 11 ou mais novo, Apple silicon e Intel</span></a>
           <a class="alt" hidden data-t="macAlt">Só o aplicativo (.zip)</a>
         </li>
         <li data-os="linux">
           <span class="track">Linux</span>
-          <a class="clip" href="https://github.com/St3rbenK/OpenCut/releases"><strong data-t="linGet">Baixar para Linux</strong><span class="meta" data-t="linNeeds">64 bits, glibc 2.35 ou mais nova, Vulkan</span></a>
+          <a class="clip" href="https://github.com/gume-app/gume/releases"><strong data-t="linGet">Baixar para Linux</strong><span class="meta" data-t="linNeeds">64 bits, glibc 2.35 ou mais nova, Vulkan</span></a>
         </li>
         <li data-os="android">
           <span class="track">Android</span>
-          <a class="clip" href="https://github.com/St3rbenK/OpenCut/releases"><strong data-t="andGet">Baixar a prévia para Android</strong><span class="meta" data-t="andNeeds">Android 10 ou mais novo, ainda em teste</span></a>
+          <a class="clip" href="https://github.com/gume-app/gume/releases"><strong data-t="andGet">Baixar a prévia para Android</strong><span class="meta" data-t="andNeeds">Android 10 ou mais novo, ainda em teste</span></a>
         </li>
       </ul>
     </div>
   </section>
 
   <figure class="shot wrap">
-    <img src="app.webp" width="1590" height="918" alt="O OpenCut Desktop com um projeto aberto: prévia de uma serra ao pôr do sol, painel de ajustes e a timeline com vídeo, música, título e legendas." data-t-alt="shotAlt">
+    <img src="app.webp" width="1590" height="918" alt="O Gume Desktop com um projeto aberto: prévia de uma serra ao pôr do sol, painel de ajustes e a timeline com vídeo, música, título e legendas." data-t-alt="shotAlt">
   </figure>
 
   <section class="wrap" aria-labelledby="feat">
@@ -78,8 +78,8 @@
     <h2 id="inst" data-t="install">Na primeira vez que abrir</h2>
     <p data-t="unsigned">Os instaladores ainda não têm assinatura digital, então o sistema mostra um aviso.</p>
     <details data-for="windows"><summary>Windows</summary><p data-t="winHow">No aviso do SmartScreen, clique em “Mais informações” e depois em “Executar assim mesmo”. Não precisa de permissão de administrador.</p></details>
-    <details data-for="macos"><summary>macOS</summary><p data-t="macHow">Abra o .dmg e arraste o OpenCut para Aplicativos. Se o macOS bloquear, rode este comando no Terminal:</p><pre><code>xattr -cr /Applications/OpenCut.app</code></pre></details>
-    <details data-for="linux"><summary>Linux</summary><p data-t="linHow">Extraia o arquivo e, dentro da pasta OpenCut, rode o instalador. Ele coloca o aplicativo no menu, só para o seu usuário. A primeira exportação baixa o codec OpenH264, fornecido pela Cisco.</p><pre><code>./install.sh</code></pre></details>
+    <details data-for="macos"><summary>macOS</summary><p data-t="macHow">Abra o .dmg e arraste o Gume para Aplicativos. Se o macOS bloquear, rode este comando no Terminal:</p><pre><code>xattr -cr /Applications/Gume.app</code></pre></details>
+    <details data-for="linux"><summary>Linux</summary><p data-t="linHow">Extraia o arquivo e, dentro da pasta Gume, rode o instalador. Ele coloca o aplicativo no menu, só para o seu usuário. A primeira exportação baixa o codec OpenH264, fornecido pela Cisco.</p><pre><code>./install.sh</code></pre></details>
     <details data-for="android"><summary>Android</summary><p data-t="andHow">É uma prévia: a exportação ainda está sendo testada em alguns celulares. Para instalar uma versão nova será preciso desinstalar a anterior, o que apaga os projetos do aplicativo.</p></details>
     <p class="note" data-t="english">A interface do aplicativo ainda está em inglês.</p>
   </section>
@@ -87,7 +87,7 @@
 
 <footer class="wrap">
   <p data-t="fork">Projeto independente, que começou a partir do código do <a href="https://github.com/OpenCut-app/OpenCut">OpenCut-app/OpenCut</a>. Não é ligado a ele.</p>
-  <p><a href="https://github.com/St3rbenK/OpenCut/blob/main/LICENSE" data-t="license">Licença MIT</a> · <a href="https://github.com/St3rbenK/OpenCut/issues" data-t="issues">Relatar um problema</a> · <a href="privacidade.html" data-t="privacy">Privacidade</a></p>
+  <p><a href="https://github.com/gume-app/gume/blob/main/LICENSE" data-t="license">Licença MIT</a> · <a href="https://github.com/gume-app/gume/issues" data-t="issues">Relatar um problema</a> · <a href="privacidade.html" data-t="privacy">Privacidade</a></p>
 </footer>
 <script src="site.js"></script>
 </body>

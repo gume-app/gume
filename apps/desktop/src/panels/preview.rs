@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use editor::ahead::{Moment, Stretch};
 use gpui::{
     Bounds, Context, Entity, FocusHandle, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, RenderImage,
     ScrollWheelEvent, Window, div, prelude::*, px,
@@ -155,6 +156,12 @@ impl Preview {
         if self.last_request.is_none() {
             return;
         }
+        if let Some(trouble) = rendered.trouble {
+            self.project.update(cx, |project, cx| {
+                project.status = Some(trouble.into());
+                cx.notify();
+            });
+        }
         let output = self.project.read(cx).video.output_size();
         let across = output.0 as f32 / rendered.frame.width as f32;
         let down = output.1 as f32 / rendered.frame.height as f32;
@@ -197,15 +204,22 @@ impl Preview {
             .into_iter()
             .flat_map(|track| project.track(track).active_at(at).map(move |item| (track, item.clone())))
             .collect();
+        let tool = tool_clip(project);
+        let crops = matches!(tool, Some((PreviewTool::Crop, ..)));
+        let plays = project.plays_on() && !crops;
+        let stretch = if plays { Stretch::around(&project.video, at, project.duration()) } else { None };
+        let Moment { plan, overlays } =
+            stretch.as_ref().map_or_else(|| Moment::of(&project.video, at), |stretch| stretch.now().clone());
         let mut request = FrameRequest {
-            plan: project.video.frame_plan(at),
-            overlays: project.video.overlays(at),
+            plan,
+            overlays,
+            stretch,
             // Without them the same picture isn't drawn again.
             time: if items.is_empty() { 0.0 } else { at },
             items,
             size: preview_size(project.video.output_size(), self.zoom.is_some_and(|zoom| zoom > 0.7), self.half),
         };
-        if let Some((PreviewTool::Crop, clip, _)) = tool_clip(project) {
+        if let Some((PreviewTool::Crop, clip, _)) = tool {
             show_whole(project, clip, &mut request);
         }
         if self.last_request.as_ref() != Some(&request) {

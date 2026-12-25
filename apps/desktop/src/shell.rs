@@ -6,6 +6,7 @@ use gpui::{
 };
 
 use crate::assets::{FONT, Icon};
+use crate::assistant::Link;
 use crate::captions::Edge;
 use crate::components::{
     Button, ButtonSize, ButtonVariant, FIELD_CONTEXT, KeyboardHome, Orientation, POPOVER_CONTEXT,
@@ -15,11 +16,13 @@ use crate::panels::{Browser, Inspector, Preview, Timeline};
 use crate::project::{PreviewTool, Project};
 use crate::theme::{ActiveTheme, ThemeChoice};
 
+mod assistant;
 mod export_dialog;
+mod licences;
 mod recorder;
 
 actions!(
-    opencut,
+    gume,
     [
         SelectAll, SplitClip, SplitAll, Undo, Redo, NewProject, OpenProject, SaveProject, SaveProjectAs, Copy,
         Cut, Paste, Duplicate, DetachAudio, ExportVideo
@@ -134,16 +137,20 @@ pub(crate) struct Shell {
     toasts: usize,
     /// The shortcuts list is open.
     shortcuts_open: bool,
+    /// So is the list of licences.
+    licences_open: bool,
+    /// And the window to connect an assistant.
+    assistant_open: bool,
+    link: Entity<Link>,
     /// The update banner was dismissed for this run.
     update_dismissed: bool,
 }
 
 fn is_project(path: &std::path::Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(crate::project_file::EXTENSION))
+    crate::project_file::is_project(path)
 }
 
-/// `file:///Users/a%20b/x.opencut` → the path.
+/// `file:///Users/a%20b/x.gume` → the path.
 pub(crate) fn path_from_url(url: &str) -> Option<PathBuf> {
     let rest = url.strip_prefix("file://")?;
     let bytes = rest.as_bytes();
@@ -271,6 +278,9 @@ impl Shell {
                 .initial_fraction(0.6)
         });
 
+        let link = cx.new(|cx| Link::new(project.clone(), cx));
+        cx.observe(&link, |_, _, cx| cx.notify()).detach();
+
         Self {
             workspace,
             preview,
@@ -282,6 +292,9 @@ impl Shell {
             toast: None,
             toasts: 0,
             shortcuts_open: false,
+            licences_open: false,
+            assistant_open: false,
+            link,
             update_dismissed: false,
         }
     }
@@ -327,7 +340,7 @@ impl Shell {
         let answer = window.prompt(
             PromptLevel::Info,
             "Recover unsaved changes?",
-            Some("OpenCut closed with changes that weren't saved."),
+            Some("Gume closed with changes that weren't saved."),
             &["Recover", "Discard"],
             cx,
         );
@@ -532,6 +545,18 @@ impl Shell {
                         this.shortcuts_open = true;
                         cx.notify();
                     })))
+                .child(menu_item("menu-assistant", Some(Icon::Bot), "Connect an assistant", None, window)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.menu_open = false;
+                        this.assistant_open = true;
+                        cx.notify();
+                    })))
+                .child(menu_item("menu-licences", Some(Icon::Info), "Licences", None, window)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.menu_open = false;
+                        this.licences_open = true;
+                        cx.notify();
+                    })))
                 .child(menu_line(window))
                 .child(div().p_1().child(segmented(
                     "theme",
@@ -550,7 +575,7 @@ impl Shell {
                         .py_1()
                         .text_xs()
                         .text_color(colors.muted_foreground)
-                        .child(format!("OpenCut {}", crate::update::VERSION)),
+                        .child(format!("Gume {}", crate::update::VERSION)),
                 ),
         )
         .with_priority(1)
@@ -663,7 +688,7 @@ impl Shell {
                                     .on_click(cx.listener(|this, _, window, cx| this.new_project(window, cx))),
                             )
                             .child(
-                                tile("home-open", Icon::FolderOpen, "Open project", "A saved .opencut file", false)
+                                tile("home-open", Icon::FolderOpen, "Open project", "A saved .gume or .opencut file", false)
                                     .on_click(cx.listener(|this, _, window, cx| this.open_dialog(window, cx))),
                             ),
                     )
@@ -687,7 +712,7 @@ impl Shell {
         let exporting = project.export_progress();
         let exported = project.exported.clone();
         let update = (!self.update_dismissed).then(|| project.update.clone()).flatten();
-        window.set_window_title(&format!("{name}{} — OpenCut", if dirty { " •" } else { "" }));
+        window.set_window_title(&format!("{name}{} — Gume", if dirty { " •" } else { "" }));
         let open_menu = self.menu_open.then(|| self.project_menu(window, cx));
         let home = self.home_open;
         // Off the start screen there is a project to undo, save and export.
@@ -702,7 +727,7 @@ impl Shell {
             .h(px(46.))
             .px_2()
             .child(
-                Button::new("project-menu", "OpenCut")
+                Button::new("project-menu", "Gume")
                     .with_icon(Icon::ChevronDown)
                     .variant(ButtonVariant::Ghost)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -811,7 +836,8 @@ impl Shell {
 
     /// Whether the editor is what one sees, so its shortcuts may act.
     fn is_editing(&self, cx: &gpui::App) -> bool {
-        !self.home_open && !self.shortcuts_open && !self.project.read(cx).export_dialog
+        let covered = self.home_open || self.shortcuts_open || self.licences_open || self.assistant_open;
+        !covered && self.link.read(cx).asking.is_none() && !self.project.read(cx).export_dialog
     }
 
     /// `with_project` for shortcuts that change the edit.
@@ -823,8 +849,11 @@ impl Shell {
 
     /// Closes the topmost thing open, or selects nothing.
     fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.shortcuts_open || self.menu_open {
-            (self.shortcuts_open, self.menu_open) = (false, false);
+        if self.link.read(cx).asking.is_some() {
+            return self.with_link(cx, |link, cx| link.allow(false, cx));
+        }
+        if self.shortcuts_open || self.licences_open || self.assistant_open || self.menu_open {
+            (self.shortcuts_open, self.licences_open, self.assistant_open, self.menu_open) = (false, false, false, false);
             return cx.notify();
         }
         if self.home_open {
@@ -843,6 +872,8 @@ impl Shell {
                 project.toggle_recorder(cx);
             } else if project.ui.fullscreen {
                 project.toggle_fullscreen(cx);
+            } else if project.pauses_open() {
+                project.toggle_pauses(cx);
             } else if project.ui.tool != PreviewTool::Move {
                 project.set_tool(PreviewTool::Move, cx);
             } else {
@@ -952,6 +983,10 @@ impl Shell {
         }
     }
 
+    fn pressed(&self, pressed: bool, cx: &mut Context<Self>) {
+        self.link.update(cx, |link, _| link.pressed = pressed);
+    }
+
     fn with_project(
         &self,
         cx: &mut Context<Self>,
@@ -974,6 +1009,10 @@ impl Render for Shell {
         let toast_bottom = if recording && !self.home_open { 230. } else { 18. };
         let recorder = (recording && !self.home_open).then(|| self.recorder(window, cx));
         let shortcuts = self.shortcuts_open.then(|| self.shortcuts_dialog(window, cx));
+        let licences = self.licences_open.then(|| self.licences_dialog(window, cx));
+        let assistant = self.assistant_open.then(|| self.assistant_dialog(window, cx));
+        let card = if self.home_open || fullscreen { None } else { self.assistant_card(window, cx) };
+        let question = self.assistant_question(window, cx);
 
         div()
             .key_context(KEY_CONTEXT)
@@ -1027,6 +1066,19 @@ impl Render for Shell {
                 this.dropped(dropped.paths(), window, cx)
             }))
             .on_key_down(cx.listener(Self::key))
+            // An assistant waits while the person drags something.
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.pressed(true, cx)))
+            .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.pressed(false, cx)))
+            // Over a window or a menu that covers this, or outside.
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.pressed(true, cx)))
+            .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.pressed(false, cx)))
+            .on_mouse_up_out(gpui::MouseButton::Right, cx.listener(|this, _, _, cx| this.pressed(false, cx)))
+            .on_mouse_up_out(gpui::MouseButton::Middle, cx.listener(|this, _, _, cx| this.pressed(false, cx)))
+            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
+                if event.pressed_button.is_none() {
+                    this.pressed(false, cx);
+                }
+            }))
             .flex()
             .flex_col()
             .size_full()
@@ -1059,9 +1111,13 @@ impl Render for Shell {
                     ),
                 )
             })
+            .children(card)
             .children(recorder)
             .when_some(export_dialog, |this, dialog| this.child(dialog))
             .when_some(shortcuts, |this, dialog| this.child(dialog))
+            .when_some(licences, |this, dialog| this.child(dialog))
+            .children(assistant)
+            .children(question)
     }
 }
 
@@ -1072,7 +1128,7 @@ mod tests {
     #[test]
     fn file_urls_become_paths() {
         let path = |url| path_from_url(url).map(|path| path.to_string_lossy().into_owned());
-        assert_eq!(path("file:///Users/a%20b/x.opencut").as_deref(), Some("/Users/a b/x.opencut"));
+        assert_eq!(path("file:///Users/a%20b/x.gume").as_deref(), Some("/Users/a b/x.gume"));
         assert_eq!(path("file:///f%C3%A9rias.mp4").as_deref(), Some("/férias.mp4"));
         // A bare percent sign, also before a letter of several bytes.
         assert_eq!(path("file:///100%é%").as_deref(), Some("/100%é%"));

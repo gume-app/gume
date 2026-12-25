@@ -1,0 +1,12 @@
+[package]
+name = "gume-assistant"
+description = "Lets an assistant edit in the open editor: MCP on one side, the editor's socket on the other"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+uds_windows = "1.2.1"

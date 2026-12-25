@@ -1,9 +1,10 @@
 //! How a clip looks: its placement (crop, turn, zoom, mirror, opacity,
-//! blending), its mask, its colors, and removing a green or blue
-//! background.
+//! blending), its mask, its colors, and removing its background, whatever
+//! it is or a green or blue one.
 
 use serde::{Deserialize, Serialize};
 
+use crate::cutout::Cutout;
 use crate::mask::Mask;
 pub use crate::pixels::for_rows;
 
@@ -35,6 +36,9 @@ pub struct Look {
     /// How an overlay mixes with what is under it. The main track has
     /// nothing under it.
     pub blend: BlendMode,
+    /// Keeps the people and takes away what is behind them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cutout: Option<Cutout>,
 }
 
 impl Default for Look {
@@ -52,6 +56,7 @@ impl Default for Look {
             crop: Crop::default(),
             mask: None,
             blend: BlendMode::Normal,
+            cutout: None,
         }
     }
 }
@@ -69,6 +74,7 @@ impl Look {
             filter: self.filter.map(|filter| Filter { strength: filter.strength.clamp(0.0, 1.0), ..filter }),
             crop: self.crop.clamped(),
             mask: self.mask.map(Mask::clamped),
+            cutout: self.cutout.map(Cutout::clamped),
             ..self
         }
     }
@@ -82,6 +88,7 @@ impl Look {
             crop: self.crop,
             mask: self.mask,
             blend: self.blend,
+            cutout: self.cutout,
             ..Self::default()
         };
         *self == colors

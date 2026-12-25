@@ -130,7 +130,7 @@ fn record(device: Option<String>, shared: &Arc<Shared>, ready: &std::sync::mpsc:
         cpal::SampleFormat::U16 => build::<u16>(&device, &config, samples, failed.clone()),
         cpal::SampleFormat::I32 => build::<i32>(&device, &config, samples, failed.clone()),
         cpal::SampleFormat::U8 => build::<u8>(&device, &config, samples, failed.clone()),
-        other => Err(format!("The microphone records in a format OpenCut can't read ({other})")),
+        other => Err(format!("The microphone records in a format Gume can't read ({other})")),
     }?;
     stream.play().map_err(|error| format!("Could not start the microphone: {error}"))?;
 
@@ -183,7 +183,7 @@ fn write(
         };
     }
     if shared.frames.load(Ordering::Relaxed) == 0 {
-        return Err("Nothing was recorded: check that OpenCut may use the microphone".into());
+        return Err("Nothing was recorded: check that Gume may use the microphone".into());
     }
     wav.finish().map_err(unwritten)
 }

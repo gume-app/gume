@@ -39,6 +39,7 @@ macro_rules! settings {
         }
     }};
 }
+pub(super) use settings;
 
 impl VideoTrack {
     /// A clip's settings, unless it is locked.

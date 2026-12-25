@@ -24,6 +24,7 @@ Every panel is `@Composable fun XPanel(editor: Editor, onClose: () -> Unit)` in 
 - `MediaPanel.kt`: `ImportPanel` `LibraryPanel` `ReplacePanel`, and `LocalPickers`: every file picker of the app, registered once by `EditorScreen` so that an answer is never lost when the system restarts the app under the picker
 - `TextPanels.kt`: `TextEditPanel` `TextStylePanel` `TextAnimationPanel` `TextTemplatesPanel`; `ShapePanels.kt`: `ShapesPanel`; `CaptionPanels.kt`: `CaptionsListPanel`; `AutoCaptionsPanel.kt`: `AutoCaptionsPanel`; what they share is in `TextPieces.kt`
 - `LookPanels.kt`: `FiltersPanel` `AdjustPanel` `EffectsPanel` `TransformPanel` `MaskPanel` `ChromaKeyPanel` `BlendPanel` `BackgroundPanel` `AnimationsPanel` `KeyframesPanel` `TransitionsPanel` `SpeedPanel`, and `KeyframeButton(editor)` for the transport row
+- `CutoutPanel.kt`: `CutoutPanel` ("Remove background"), and `FineMissing` for the export panel. "Green screen" is `ChromaKeyPanel`, another tool
 - `SoundPanels.kt`: `VolumePanel` `SoundToolsPanel` `VoiceOverPanel` `BeatsPanel` `MusicPanel`
 - `ExportPanel.kt`: `ExportPanel`; `FormatPanels.kt`: `FormatPanel`, and `FitPanel` for clips of another shape than the frame
 
@@ -38,7 +39,7 @@ preview stays in sight. The shell closes a panel whose `Need` (a clip, or a text
 longer selected; still, read the selection with `?: return`, since it may go a frame earlier.
 Selecting another clip keeps the panel open: `remember(clip.id)` whatever belongs to the clip.
 
-`LocalEditorUi.current` gives the `EditorUi`: `open(Panel.X)`, `openImport(ImportTarget)`,
+`LocalEditorUi.current` gives the `EditorUi`: `open(Panel.X)`, `open(Panel.X, back = Panel.Y)` (its check mark and Back then lead to Y), `openImport(ImportTarget)`,
 `openTransitions(clipBefore)`, `closePanel()`; `cut` is the clip before the cut being edited,
 `importTarget` where imports go, `export` the export settings the top bar sums up.
 
@@ -65,6 +66,17 @@ Selecting another clip keeps the panel open: `remember(clip.id)` whatever belong
   the system remembers the last orientation asked for.
 
 During a voice-over the timeline and the preview take no touches.
+
+## Removing the background
+
+- Fast works at once and is what the preview always shows. Fine needs a download, that always asks first; it goes on with the panel
+  closed (`jobs.cutoutModel`, shown over the preview) and says how it ended.
+- While `estimate.needsFineModel`, `FineMissing` takes the place of the export button: download, or export with Fast, which changes
+  the clips (`editor.useFastCutout`, one undo step). Nothing falls back to Fast by itself.
+- For main-track clips the panel offers what to put behind: a colour or blur (`Panel.Background`, which leads back here), or a
+  video or photo. Only once one is picked, `editor.putBehind` puts it in the clip's place, filling the frame, as long as the clip
+  (a shorter video starts over), and lifts the clip over it. Later clips stay where they are, and it is one undo step.
+- `Timeline.fineClips` follows the engine's `cuts_out_finely`, transitions included: change both.
 
 ## Speeding up only the picture
 
@@ -115,4 +127,4 @@ percent(Float): String; rgb(Long): Color; hex(Long): String
 
 `painterResource(R.drawable.ic_<name>)`, the Lucide name with underscores. Missing one? Add it to
 `NAMES` in `tools/icons.py` and run `python3 apps/android/tools/icons.py`. There are no Material icons.
-Licences of Lucide and Inter ship in `assets/licenses/`.
+Licences of Lucide, Inter and the model that finds people (MediaPipe selfie segmentation, Apache 2.0) ship in `assets/licenses/`.

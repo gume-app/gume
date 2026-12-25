@@ -1,4 +1,4 @@
-//! Sends FFmpeg's log to logcat (tag "OpenCut"); on Android its default
+//! Sends FFmpeg's log to logcat (tag "Gume"); on Android its default
 //! stderr output goes nowhere, which hides why a codec failed.
 
 use std::ffi::{c_char, c_int, c_void};
@@ -26,7 +26,7 @@ unsafe extern "C" {
 pub fn write(priority: i32, text: &str) {
     #[cfg(target_os = "android")]
     {
-        let tag = c"OpenCut";
+        let tag = c"Gume";
         let text = std::ffi::CString::new(text.replace('\0', "")).unwrap_or_default();
         // SAFETY: both are valid NUL-terminated strings.
         unsafe { __android_log_write(priority, tag.as_ptr(), text.as_ptr()) };

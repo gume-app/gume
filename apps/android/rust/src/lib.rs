@@ -123,9 +123,10 @@ pub extern "system" fn Java_app_opencut_android_Engine_renderFrame(
     time: jdouble,
     max_width: jint,
     max_height: jint,
+    playing: jboolean,
 ) -> jbyteArray {
-    let frame =
-        guarded(None, || Some(bridge(handle).render_frame(time, max_width.max(2) as u32, max_height.max(2) as u32)));
+    let (width, height) = (max_width.max(2) as u32, max_height.max(2) as u32);
+    let frame = guarded(None, || Some(bridge(handle).render_frame(time, width, height, playing != 0)));
     match frame {
         Some((w, h, rgba)) => picture(&mut env, &[], w, h, &rgba),
         None => std::ptr::null_mut(),

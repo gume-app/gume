@@ -1,18 +1,18 @@
 [package]
-name = "opencut-desktop"
-description = "OpenCut desktop app, built with GPUI"
+name = "gume-desktop"
+description = "Gume desktop app, built with GPUI"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "opencut-desktop"
+name = "gume-desktop"
 path = "src/main.rs"
 
 [dependencies]
 gpui = { workspace = true }
-media = { package = "opencut-media", path = "../../crates/media" }
-editor = { package = "opencut-editor", path = "../../crates/editor" }
+media = { package = "gume-media", path = "../../crates/media" }
+editor = { package = "gume-editor", path = "../../crates/editor" }
 cpal = "0.16"
 flume = "0.11"
 image = { version = "0.25", default-features = false }
@@ -21,6 +21,10 @@ ureq = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+[target.'cfg(windows)'.dependencies]
+# Sockets with a file for a name, which Rust has only for Unix.
+uds_windows = "1.2.1"
+
 [build-dependencies]
 winresource = "0.1"
 
@@ -28,3 +32,6 @@ winresource = "0.1"
 # Compile Metal shaders when the app starts instead of at build time, for
 # Macs with only the Command Line Tools (no `metal` compiler from Xcode).
 runtime-shaders = ["gpui/runtime_shaders"]
+# Instead of the editor, a program that checks it with a real assistant's
+# helper: see src/assistant/visit.rs.
+assistant-visit = []

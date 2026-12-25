@@ -26,7 +26,7 @@
     <string name="export_running">Exporting</string>
     <string name="export_stopping">Stopping</string>
     <string name="export_saving">Saving to the gallery</string>
-    <string name="export_keep_open">Keep OpenCut open until it is done.</string>
+    <string name="export_keep_open">Keep the app open until it is done.</string>
     <string name="export_saved">Saved in %1$s.</string>
     <string name="export_not_saved">The file is ready, but could not be saved to the gallery. Is the phone full?</string>
     <string name="export_failed">Export failed: %1$s</string>

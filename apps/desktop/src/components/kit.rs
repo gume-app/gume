@@ -221,6 +221,14 @@ pub(crate) fn one_line(text: impl Into<SharedString>) -> Div {
     )
 }
 
+/// How far along something is, 0 to 1, over the width there is.
+pub(crate) fn progress_bar(part: f32, window: &Window) -> Div {
+    let colors = window.theme().colors;
+    div().flex_1().h(px(6.)).rounded_full().overflow_hidden().bg(colors.input).child(
+        div().h_full().rounded_full().bg(colors.primary).w(gpui::relative(part.clamp(0.0, 1.0))),
+    )
+}
+
 /// A setting that is on or off: its name, and a switch at the right.
 pub(crate) fn switch_row(
     id: impl Into<ElementId>,

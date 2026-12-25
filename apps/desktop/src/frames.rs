@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use editor::ahead::Stretch;
 use editor::caption_render::{CaptionPainter, ItemBox};
 use gpui::RenderImage;
 use media::VideoFrame;
@@ -22,6 +23,8 @@ const LARGE_PIXELS: f64 = 1920.0 * 1080.0;
 pub(crate) struct FrameRequest {
     pub plan: FramePlan,
     pub overlays: Vec<Overlay>,
+    /// What plays around them, where it is worth working ahead.
+    pub stretch: Option<Stretch>,
     /// What shows over the video now, in the order it is drawn.
     pub items: Vec<(TextTrack, Caption)>,
     /// Timeline seconds, for the items' animations.
@@ -35,6 +38,8 @@ pub(crate) struct Rendered {
     /// Where each text, caption and shape rests in this frame, in its
     /// pixels.
     pub boxes: Vec<(TextTrack, CaptionId, ItemBox)>,
+    /// Why a background that should be gone is still there.
+    pub trouble: Option<String>,
 }
 
 pub(crate) struct FrameServer {
@@ -57,15 +62,28 @@ impl Renderer {
         let kept = self.video.as_ref().is_some_and(|(plan, overlays, size, _)| {
             *size == request.size && *plan == request.plan && *overlays == request.overlays
         });
-        if !kept {
-            if self.decoders.as_ref().is_none_or(|decoders| decoders.size() != request.size) {
-                self.decoders = Some(Decoders::new(request.size, true));
-            }
-            let decoders = self.decoders.as_mut().expect("just made");
-            let bgra = decoders.render_with(&request.plan, &request.overlays);
-            self.video = Some((request.plan.clone(), request.overlays.clone(), request.size, bgra));
-        }
-        let mut bgra = self.video.as_ref().expect("just rendered").3.clone();
+        let mut trouble = None;
+        let mut bgra = if let (true, Some((.., bgra))) = (kept, &self.video) {
+            bgra.clone()
+        } else {
+            let decoders = self.decoders.get_or_insert_with(|| Decoders::new(request.size, true));
+            // Keeps what was worked out for the pictures, like where people are.
+            decoders.resize(request.size);
+            let bgra = match &request.stretch {
+                // It keeps the picture itself.
+                Some(stretch) => {
+                    self.video = None;
+                    decoders.play(stretch).to_vec()
+                }
+                None => {
+                    let bgra = decoders.render_with(&request.plan, &request.overlays);
+                    self.video = Some((request.plan.clone(), request.overlays.clone(), request.size, bgra.clone()));
+                    bgra
+                }
+            };
+            trouble = decoders.take_trouble();
+            bgra
+        };
         let mut boxes = Vec::new();
         if !request.items.is_empty() {
             let items = || request.items.iter().map(|(_, item)| item);
@@ -77,7 +95,7 @@ impl Renderer {
                 .filter_map(|((track, item), found)| Some((*track, item.id, found?)))
                 .collect();
         }
-        Rendered { frame: VideoFrame { width, height, bgra, time: 0.0 }, boxes }
+        Rendered { frame: VideoFrame { width, height, bgra, time: 0.0 }, boxes, trouble }
     }
 }
 
@@ -147,6 +165,7 @@ mod tests {
         let mut request = FrameRequest {
             plan: FramePlan::Black,
             overlays: Vec::new(),
+            stretch: None,
             items: vec![(TextTrack::Texts, track.get(id).unwrap().clone())],
             time: 1.0,
             size: (640, 360),

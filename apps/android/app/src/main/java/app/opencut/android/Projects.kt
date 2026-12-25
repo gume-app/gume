@@ -43,7 +43,7 @@ fun duplicateProject(project: File, name: String): Boolean {
     return runCatching { project.copyTo(target) }.onFailure { target.delete() }.isSuccess
 }
 
-private const val EXTENSION = "opencut"
+private const val EXTENSION = "gume"
 
 /** What the person typed, as something the file system takes. */
 private fun fileName(name: String): String =
@@ -113,7 +113,7 @@ private fun openForPeek(project: File): ProjectPeek? {
         if (state.has("error")) return null
         val duration = state.optDouble("duration", 0.0)
         // A little in: the first frame is often black.
-        val picture = if (duration > 0) Engine.toBitmap(Engine.renderFrame(handle, minOf(1.0, duration / 3), 480, 480)) else null
+        val picture = if (duration > 0) Engine.toBitmap(Engine.renderFrame(handle, minOf(1.0, duration / 3), 480, 480, false)) else null
         return ProjectPeek(picture, duration)
     } finally {
         Engine.destroy(handle)

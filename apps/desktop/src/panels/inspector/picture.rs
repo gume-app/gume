@@ -10,14 +10,17 @@ use crate::components::{
 };
 use crate::keyframes::{Easing, Property};
 use crate::look::{BlendMode, ChromaKey, Crop, KeyColor, Look, MAX_ZOOM, MIN_ZOOM};
+use crate::panels::fine_model;
 use crate::project::{PreviewTool, Project};
 use crate::video_track::{Background, ClipId, FitMode, VideoTrack};
+use editor::cutout::{Cutout, Quality};
 use editor::mask::{Mask, MaskShape};
 
 pub(super) fn sections(page: Page, clips: &Clips, window: &mut Window) -> Vec<AnyElement> {
     let mut sections = vec![transform(page, clips, window), blend(page, clips, window), crop(page, clips, window)];
     sections.push(mask(page, clips, window));
-    sections.push(cutout(page, clips, window));
+    sections.push(people(page, clips, window));
+    sections.push(green_screen(page, clips, window));
     let main: Vec<ClipId> =
         clips.pictures.iter().copied().filter(|id| page.project.video.background(*id).is_some()).collect();
     if !main.is_empty() {
@@ -463,7 +466,68 @@ fn mask(page: Page, clips: &Clips, window: &mut Window) -> AnyElement {
         .into_any_element()
 }
 
-fn cutout(page: Page, clips: &Clips, window: &mut Window) -> AnyElement {
+/// Keeps the people in the picture and clears the rest.
+fn people(page: Page, clips: &Clips, window: &mut Window) -> AnyElement {
+    let (project, id) = (page.project, clips.id);
+    let cutout = |id| Some(project.look_now(id)?.cutout);
+    let on = shared(&clips.pictures, |id| Some(cutout(id)?.is_some())) == Some(true);
+    let used = clips.pictures.iter().any(|id| cutout(*id).flatten().is_some());
+    let section = folded("inspector-people", "Remove background", used).child(switch_row(
+        "remove-background",
+        "Keep only the people",
+        on,
+        window,
+        page.toggle(move |project, on, cx| project.remove_background(id, on, cx)),
+    ));
+    if !used {
+        return section
+            .child(note("Finds the people and makes everything behind them see-through. No green screen needed.", window))
+            .into_any_element();
+    }
+    let quality = shared(&clips.pictures, |id| cutout(id)?.map(|cutout| cutout.quality));
+    let fine = clips.pictures.iter().any(|id| cutout(*id).flatten().is_some_and(|cutout| cutout.quality == Quality::Fine));
+    let get = |get: fn(Cutout) -> f32| shared(&clips.pictures, |id| cutout(id)?.map(get));
+    let rest = Cutout::default();
+    type Field = fn(&mut Cutout) -> &mut f32;
+    let slider = |key, name, value, range, field: Field| {
+        page.slider((key, id), name, value, range, None, window, |row| {
+            row.percent().on_change(page.live(move |project, value: f32, begins, cx| {
+                project.edit_cutouts(id, begins, cx, |cutout| *field(cutout) = value)
+            }))
+        })
+    };
+    section
+        .child(page.named("Quality", window).child(segmented(
+            "cutout-quality",
+            &Quality::ALL.map(|quality| quality.label().into()),
+            quality.and_then(|quality| Quality::ALL.iter().position(|other| *other == quality)),
+            window,
+            page.pick(move |project, index, cx| {
+                project.edit_cutouts(id, true, cx, |cutout| cutout.quality = Quality::ALL[index])
+            }),
+        )))
+        .when(fine && !Quality::Fine.is_ready(), |section| {
+            section.child(fine_model(page.entity, project, window))
+        })
+        .child(note(
+            "The preview always uses Fast. Fine is for the export: better around hair and fingers, and much slower.",
+            window,
+        ))
+        .child(slider("cutout-edge", "Edge", get(|cutout| cutout.edge), range(-1., 1., rest.edge), |cutout| {
+            &mut cutout.edge
+        }))
+        .child(slider(
+            "cutout-softness",
+            "Softness",
+            get(|cutout| cutout.softness),
+            range(0., 1., rest.softness),
+            |cutout| &mut cutout.softness,
+        ))
+        .child(note("Edge: lower is tighter around the person, higher is looser.", window))
+        .into_any_element()
+}
+
+fn green_screen(page: Page, clips: &Clips, window: &mut Window) -> AnyElement {
     let (project, id) = (page.project, clips.id);
     let key = |id| Some(project.look_now(id)?.key);
     let used = clips.pictures.iter().any(|id| key(*id).flatten().is_some());

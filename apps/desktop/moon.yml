@@ -27,6 +27,6 @@ tasks:
       - '/Cargo.toml'
       - '/Cargo.lock'
     outputs:
-      - '/target/release/opencut-desktop'
+      - '/target/release/gume-desktop'
     options:
       runInCI: false  # as above

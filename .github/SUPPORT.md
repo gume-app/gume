@@ -1,5 +1,5 @@
 # Getting help
 
-- Installing or opening the app: see the [download page](https://st3rbenk.github.io/OpenCut/).
-- A problem, a question or an idea: [open an issue](https://github.com/St3rbenK/OpenCut/issues).
-- A security problem: send a [private report](https://github.com/St3rbenK/OpenCut/security/advisories/new).
+- Installing or opening the app: see the [notes of each version](https://github.com/gume-app/gume/releases).
+- A problem, a question or an idea: [open an issue](https://github.com/gume-app/gume/issues).
+- A security problem: send a [private report](https://github.com/gume-app/gume/security/advisories/new).

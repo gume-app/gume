@@ -279,6 +279,15 @@ impl Keyframes {
         }
     }
 
+    /// Whether `check` is true for any stretch of the clip, from one time to
+    /// another, in which the picture moves.
+    pub(crate) fn any_move(&self, check: impl Fn(f64, f64) -> bool) -> bool {
+        fn any<T: PartialEq>(curve: &Curve<T>, check: impl Fn(f64, f64) -> bool) -> bool {
+            curve.0.windows(2).any(|keys| keys[0].value != keys[1].value && check(keys[0].time, keys[1].time))
+        }
+        any(&self.zoom, &check) || any(&self.offset, &check) || any(&self.rotation, &check) || any(&self.opacity, &check)
+    }
+
     /// `look` as it is `time` seconds into the clip.
     pub fn look_at(&self, look: Look, time: f64) -> Look {
         Look {

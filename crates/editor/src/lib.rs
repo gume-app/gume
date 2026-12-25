@@ -1,17 +1,20 @@
-//! The OpenCut editing engine, shared by the desktop and Android apps:
+//! The Gume editing engine, shared by the desktop and Android apps:
 //! the timeline model, undo, project files, the audio mixer and time
 //! stretch, the frame compositor, caption drawing, export, and automatic
 //! captions. No UI here.
 
 use std::sync::OnceLock;
 
+pub mod ahead;
 pub mod animation;
 pub mod autocaption;
 pub mod backward_audio;
 pub mod beats;
 pub mod caption_render;
 pub mod captions;
+pub mod cutout;
 mod denoise;
+mod download;
 pub mod effects;
 pub mod export;
 pub mod fonts;
@@ -26,6 +29,7 @@ pub mod mixer;
 #[cfg(target_os = "linux")]
 pub mod openh264;
 pub mod paths;
+pub mod pauses;
 mod pixels;
 pub mod project_file;
 mod raster;

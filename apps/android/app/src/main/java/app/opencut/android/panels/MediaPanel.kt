@@ -96,6 +96,8 @@ internal class Pickers(
     val replace: (clip: Long, sound: Boolean) -> Unit,
     /** Another file for one of the library. */
     val relink: (media: Long) -> Unit,
+    /** What shows behind this main-track clip; see `Editor.putBehind`. */
+    val behind: (clip: Long) -> Unit,
     val openSubtitles: () -> Unit,
     val saveSubtitles: () -> Unit,
 )
@@ -115,6 +117,7 @@ internal fun rememberPickers(editor: Editor, ui: EditorUi): Pickers {
     var target by rememberSaveable { mutableStateOf(ImportTarget.Main.key) }
     var clip by rememberSaveable { mutableStateOf<Long?>(null) }
     var media by rememberSaveable { mutableStateOf<Long?>(null) }
+    var front by rememberSaveable { mutableStateOf<Long?>(null) }
 
     fun several(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -125,9 +128,10 @@ internal fun rememberPickers(editor: Editor, ui: EditorUi): Pickers {
     val visual = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(), ::several)
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::several)
     fun other(uri: Uri?) {
-        val (clipNow, mediaNow) = clip to media
+        val (clipNow, mediaNow, frontNow) = Triple(clip, media, front)
         when {
             uri == null -> {}
+            frontNow != null -> editor.putBehind(frontNow, uri)
             clipNow != null -> editor.replaceMedia(clipNow, uri)
             mediaNow != null -> editor.relink(mediaNow, uri)
         }
@@ -151,6 +155,7 @@ internal fun rememberPickers(editor: Editor, ui: EditorUi): Pickers {
             replace = { id, sound ->
                 clip = id
                 media = null
+                front = null
                 open {
                     if (sound) oneFile.launch(Sounds)
                     else oneVisual.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo))
@@ -159,7 +164,12 @@ internal fun rememberPickers(editor: Editor, ui: EditorUi): Pickers {
             relink = {
                 clip = null
                 media = it
+                front = null
                 open { oneFile.launch(AnyMedia) }
+            },
+            behind = {
+                front = it
+                open { oneVisual.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo)) }
             },
             // Few apps know what an SRT file is, so any can be picked.
             openSubtitles = { open { subtitles.launch(arrayOf("*/*")) } },

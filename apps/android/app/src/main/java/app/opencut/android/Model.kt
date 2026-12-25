@@ -281,7 +281,24 @@ data class Look(
     val crop: Crop = Crop(),
     val mask: Mask? = null,
     val blend: String = "Normal",
+    /** Only the people stay, when there is one. */
+    val cutout: Cutout? = null,
 )
+
+/** How the background is removed. */
+data class Cutout(
+    val quality: String = FAST,
+    /** -1 (tighter) to 1 (looser). */
+    val edge: Double = 0.0,
+    val softness: Double = 0.3,
+) {
+    companion object {
+        /** Part of the app, and what the preview always uses. */
+        const val FAST = "Fast"
+        /** Downloaded once, for exports. */
+        const val FINE = "Fine"
+    }
+}
 
 /** Each -1 to 1, but for fade and vignette, 0 to 1. */
 data class ColorAdjust(
@@ -452,7 +469,11 @@ data class Choice(val value: String, val label: String)
 /** A ready-made look, with the style it gives. */
 data class StyleChoice(val value: String, val label: String, val style: CaptionStyle)
 
-data class AspectChoice(val value: String, val label: String, val hint: String)
+data class AspectChoice(val value: String, val label: String, val hint: String) {
+    /** "16:9" as a number; null for "Original". */
+    val ratio: Float?
+        get() = value.split(':').mapNotNull(String::toFloatOrNull).takeIf { it.size == 2 }?.let { (width, height) -> width / height }
+}
 
 data class QualityChoice(val value: String, val label: String, val megabytes: Int, val downloaded: Boolean)
 
@@ -490,6 +511,7 @@ data class Catalog(
     val aspects: List<AspectChoice> = emptyList(),
     val languages: List<Choice> = emptyList(),
     val captionQualities: List<QualityChoice> = emptyList(),
+    val cutoutQualities: List<QualityChoice> = emptyList(),
     /** Only those this phone can write. */
     val formats: List<FormatChoice> = emptyList(),
     val resolutions: List<Choice> = emptyList(),
@@ -531,6 +553,8 @@ data class Limits(
     val textMotion: ClosedFloatingPointRange<Double> = 0.1..5.0,
     val shapeSide: ClosedFloatingPointRange<Double> = 0.005..4.0,
     val shapeStroke: ClosedFloatingPointRange<Double> = 0.0..0.1,
+    val cutoutEdge: ClosedFloatingPointRange<Double> = -1.0..1.0,
+    val cutoutSoftness: ClosedFloatingPointRange<Double> = 0.0..1.0,
 )
 
 // --- Jobs and options ----------------------------------------------------
@@ -561,7 +585,10 @@ data class CaptionsStatus(
 data class Jobs(
     val export: ExportJob? = null,
     val captions: CaptionsStatus? = null,
+    /** For captions. */
     val model: ModelJob? = null,
+    /** For the fine background removal. */
+    val cutoutModel: ModelJob? = null,
     /** Something is still running. */
     val busy: Boolean = false,
 )
@@ -579,7 +606,14 @@ data class ExportOptions(
     val range: ClosedFloatingPointRange<Double>? = null,
 )
 
-data class Estimate(val bytes: Long, val width: Int, val height: Int, val frameRate: Int)
+data class Estimate(
+    val bytes: Long,
+    val width: Int,
+    val height: Int,
+    val frameRate: Int,
+    /** The export fails until the fine background removal is downloaded, or not asked for. */
+    val needsFineModel: Boolean = false,
+)
 
 data class CaptionOptions(
     val quality: String = "Fast",
@@ -707,6 +741,10 @@ private fun look(o: JSONObject): Look {
             )
         },
         blend = o.optString("blend", d.blend),
+        cutout = o.optJSONObject("cutout")?.let {
+            val whole = Cutout()
+            Cutout(it.optString("quality", whole.quality), it.optDouble("edge", whole.edge), it.optDouble("softness", whole.softness))
+        },
     )
 }
 
@@ -925,6 +963,9 @@ fun parseBoxes(o: JSONObject): FrameBoxes {
     return FrameBoxes(clips = of("clips"), captions = of("captions"), texts = of("texts"))
 }
 
+private fun modelJob(o: JSONObject) =
+    ModelJob(o.getString("quality"), o.getDouble("progress").toFloat(), o.getBoolean("done"), o.text("error"))
+
 fun parseJobs(o: JSONObject): Jobs = Jobs(
     export = o.optJSONObject("export")?.let {
         ExportJob(it.getDouble("progress").toFloat(), it.getBoolean("done"), it.text("error"), it.getString("path"))
@@ -934,9 +975,8 @@ fun parseJobs(o: JSONObject): Jobs = Jobs(
             it.getString("stage"), it.getDouble("progress").toFloat(), it.getBoolean("done"), it.text("error"), it.optInt("count"),
         )
     },
-    model = o.optJSONObject("model")?.let {
-        ModelJob(it.getString("quality"), it.getDouble("progress").toFloat(), it.getBoolean("done"), it.text("error"))
-    },
+    model = o.optJSONObject("model")?.let(::modelJob),
+    cutoutModel = o.optJSONObject("cutout_model")?.let(::modelJob),
     busy = o.optBoolean("busy"),
 )
 
@@ -945,6 +985,9 @@ fun parseCatalog(o: JSONObject, labels: Map<String, String> = emptyMap()): Catal
     fun label(list: String, it: JSONObject) = labels["$list.${it.getString("value")}"] ?: it.getString("label")
     fun choices(list: String) = o.optJSONArray(list).map { Choice(it.getString("value"), label(list, it)) }
     fun styles(list: String) = o.optJSONArray(list).map { StyleChoice(it.getString("value"), label(list, it), style(it.child("style"))) }
+    fun qualities(list: String) = o.optJSONArray(list).map {
+        QualityChoice(it.getString("value"), label(list, it), it.getInt("megabytes"), it.getBoolean("downloaded"))
+    }
     val limits = o.child("limits")
     fun limit(name: String, default: ClosedFloatingPointRange<Double>) =
         limits.optJSONArray(name)?.let { it.getDouble(0)..it.getDouble(1) } ?: default
@@ -976,9 +1019,8 @@ fun parseCatalog(o: JSONObject, labels: Map<String, String> = emptyMap()): Catal
             AspectChoice(it.getString("value"), label("aspects", it), hint)
         },
         languages = choices("languages"),
-        captionQualities = o.optJSONArray("caption_qualities").map {
-            QualityChoice(it.getString("value"), label("caption_qualities", it), it.getInt("megabytes"), it.getBoolean("downloaded"))
-        },
+        captionQualities = qualities("caption_qualities"),
+        cutoutQualities = qualities("cutout_qualities"),
         formats = o.optJSONArray("formats").map {
             FormatChoice(
                 it.getString("value"), label("formats", it), it.getString("extension"),
@@ -1011,6 +1053,8 @@ fun parseCatalog(o: JSONObject, labels: Map<String, String> = emptyMap()): Catal
             textMotion = limit("text_motion", d.textMotion),
             shapeSide = limit("shape_side", d.shapeSide),
             shapeStroke = limit("shape_stroke", d.shapeStroke),
+            cutoutEdge = limit("cutout_edge", d.cutoutEdge),
+            cutoutSoftness = limit("cutout_softness", d.cutoutSoftness),
         ),
     )
 }

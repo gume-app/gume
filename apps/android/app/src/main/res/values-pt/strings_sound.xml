@@ -59,8 +59,8 @@
     <string name="sound_record_muted">Silenciar o vídeo durante a gravação</string>
     <string name="sound_record_muted_hint">Só a imagem toca enquanto você fala.</string>
     <string name="sound_headphones_hint">Use fones, ou o microfone também capta o som do vídeo.</string>
-    <string name="sound_mic_needed">O OpenCut precisa do microfone para gravar sua voz. Toque em Gravar para permitir.</string>
-    <string name="sound_mic_blocked">O OpenCut não tem permissão para usar o microfone. Permita nas permissões do app.</string>
+    <string name="sound_mic_needed">O app precisa do microfone para gravar sua voz. Toque em Gravar para permitir.</string>
+    <string name="sound_mic_blocked">O app não tem permissão para usar o microfone. Permita nas permissões do app.</string>
     <string name="sound_open_settings">Abrir as configurações</string>
     <string name="sound_music">Música</string>
     <string name="sound_pick">Música ou som deste celular</string>

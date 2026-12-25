@@ -68,7 +68,7 @@
     <string name="text_height">Height</string>
     <string name="text_length">Length</string>
     <string name="text_captions">Captions</string>
-    <string name="text_captions_empty">No captions yet. OpenCut can listen to the sound and write them, with their timing.</string>
+    <string name="text_captions_empty">No captions yet. The app can listen to the sound and write them, with their timing.</string>
     <string name="text_caption_words">Caption</string>
     <string name="text_add_caption">Add caption at the playhead</string>
     <string name="text_caption_field">Words of the caption</string>

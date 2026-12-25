@@ -30,6 +30,9 @@ sealed class Panel(
     data object CaptionsList : Panel()
     data object AutoCaptions : Panel()
 
+    // panels/CutoutPanel.kt
+    data object Cutout : Panel(Need.Clip)
+
     // panels/LookPanels.kt
     data object Filters : Panel(Need.Clip)
     data object Adjust : Panel(Need.Clip)
@@ -111,8 +114,19 @@ class EditorUi {
     /** Kept while the panel is closed; the top bar sums them up. */
     var export by mutableStateOf(ExportOptions())
 
-    fun open(panel: Panel) {
+    /** The panel that [done] goes back to. */
+    private var back: Panel? = null
+
+    /** [back] is the panel it was opened from, when that isn't finished yet. */
+    fun open(panel: Panel, back: Panel? = null) {
         this.panel = panel
+        this.back = back
+    }
+
+    /** The user is through with the panel. */
+    fun done() {
+        panel = back
+        back = null
     }
 
     fun openImport(target: ImportTarget) {
@@ -139,6 +153,7 @@ class EditorUi {
 
     fun closePanel() {
         panel = null
+        back = null
     }
 }
 

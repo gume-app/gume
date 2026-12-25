@@ -4,25 +4,88 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use media::{VideoDecoder, VideoFrame};
+use media::{IdleDecoder, VideoDecoder, VideoFrame};
 
+use crate::ahead::{AHEAD, Ahead, Moment, Next, QUICK, STEPS, Stretch, overlay_side};
+use crate::cutout::{self, Found, Looks, Mattes, Small};
 use crate::look::{BlendMode, Crop, Look, apply};
 use crate::mask::{Mask, cut_out};
-use crate::pixels::{Pixels, blur, for_rows, lerp, pixel, resample, shrink};
+use crate::pixels::{Pixels, blur, for_rows, lerp, pixel, resample, shrink, spread};
 use crate::video_track::{Background, FramePlan, FrameSource, Overlay, TransitionKind};
 
-/// Open decoders, one per file and side of a transition (so a transition
-/// within one file doesn't seek back and forth).
+/// Playing goes on from one moment to another this many seconds later, even
+/// if less time went by.
+const JUMP: f64 = 0.25;
+/// Pixels of a canvas from which on exports keep fewer of them.
+const LARGE: u32 = 2560 * 1440;
+
+/// Draws the timeline's pictures, keeping what the next may need.
 pub struct Decoders {
-    size: (u32, u32),
+    size: Size,
     upscale: bool,
-    open: HashMap<DecoderKey, VideoDecoder>,
-    /// The last mask drawn for each side: they rarely change.
-    masks: HashMap<u8, (Mask, (usize, usize), Vec<u8>)>,
+    /// `None` while `ahead` has them.
+    parts: Option<Parts>,
+    ahead: Option<Ahead>,
+    /// The last picture `play` gave, and its place on the timeline.
+    played: Option<Played>,
+    /// How long drawing one takes when playing.
+    taking: Duration,
+    /// Why a background could not be removed, until someone asks.
+    trouble: Option<String>,
+    #[cfg(test)]
+    said: Option<f64>,
+}
+
+struct Played {
+    /// The timeline second it begins at.
+    time: f64,
+    moment: Arc<Moment>,
+    canvas: Vec<u8>,
+    /// What was to be shown when `play` was last asked, and when that was.
+    asked: (f64, Instant),
+}
+
+/// What the steps of the work need, each its own.
+pub(crate) struct Parts {
+    pub files: Files,
+    pub mattes: Mattes,
+    pub cutter: Cutter,
+}
+
+/// Open decoders, one per file and side of a transition (so a transition
+/// within one file doesn't seek back and forth). With `IdleDecoder`s they are
+/// on their way to another thread.
+pub(crate) struct Files<Decoder = VideoDecoder> {
+    size: Size,
+    upscale: bool,
+    open: HashMap<DecoderKey, Decoder>,
     /// Photos scaled for the size before this one: a preview goes back and
     /// forth between two, and reading a photo again takes long.
-    parked: (Size, HashMap<DecoderKey, VideoDecoder>),
+    parked: (Size, HashMap<DecoderKey, Decoder>),
+    /// How many pictures decoders keep to go back to.
+    keeps: usize,
+    pub looks: Looks,
+}
+
+/// A source's picture as it is in the file.
+pub(crate) struct Taken {
+    pub frame: Option<VideoFrame>,
+    /// What of it finding the people takes.
+    pub small: Option<Small>,
+    /// And of those only looked at to steady it.
+    pub before: Vec<Small>,
+}
+
+/// Cuts pictures out and does everything else to them.
+pub(crate) struct Cutter {
+    size: Size,
+    upscale: bool,
+    /// The last mask drawn for each side: they rarely change.
+    masks: HashMap<u8, (Mask, (usize, usize), Vec<u8>)>,
+    room: cutout::Room,
 }
 
 type Size = (u32, u32);
@@ -38,7 +101,7 @@ struct DecoderKey {
 }
 
 /// A source's picture, ready to be placed.
-struct Picture {
+pub(crate) struct Picture {
     frame: VideoFrame,
     /// How large it is on the canvas, before zoom.
     size: (f32, f32),
@@ -46,15 +109,55 @@ struct Picture {
     behind: Option<Vec<u8>>,
 }
 
+impl Parts {
+    fn new(size: Size, upscale: bool, mattes: Mattes) -> Self {
+        let (open, parked) = (HashMap::new(), ((0, 0), HashMap::new()));
+        let files = Files { size, upscale, open, parked, keeps: 0, looks: mattes.looks() };
+        let cutter = Cutter { size, upscale, masks: HashMap::new(), room: cutout::Room::default() };
+        Self { files, mattes, cutter }
+    }
+}
+
 impl Decoders {
     pub fn new(size: (u32, u32), upscale: bool) -> Self {
+        let parts = Some(Parts::new(size, upscale, Mattes::new(false)));
         Self {
             size,
             upscale,
-            open: HashMap::new(),
-            masks: HashMap::new(),
-            parked: ((0, 0), HashMap::new()),
+            parts,
+            ahead: None,
+            played: None,
+            taking: Duration::ZERO,
+            trouble: None,
+            #[cfg(test)]
+            said: None,
         }
+    }
+
+    /// Removes backgrounds with the quality each clip asks for, for
+    /// exports. Otherwise always with the fast one.
+    pub fn with_chosen_cutouts(mut self) -> Self {
+        self.parts = Some(Parts::new(self.size, self.upscale, Mattes::new(true)));
+        self
+    }
+
+    /// Why a background is still there in a frame rendered since the last
+    /// call, if one is.
+    pub fn take_trouble(&mut self) -> Option<String> {
+        self.trouble.take()
+    }
+
+    /// Everything back on this thread, with nothing under way.
+    fn parts(&mut self) -> &mut Parts {
+        if let Some(ahead) = self.ahead.take() {
+            match ahead.end() {
+                Ok(parts) => self.parts = Some(parts),
+                // As if it had happened here.
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        // Not there only after such a panic.
+        self.parts.get_or_insert_with(|| Parts::new(self.size, self.upscale, Mattes::new(false)))
     }
 
     /// Draws at another size from now on, keeping the files open.
@@ -62,6 +165,271 @@ impl Decoders {
         if size == self.size {
             return;
         }
+        let parts = self.parts();
+        parts.files.resize(size);
+        parts.cutter.masks.clear();
+        parts.cutter.size = size;
+        self.played = None;
+        self.size = size;
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// The source's picture with everything done to it but its placement.
+    fn picture(&mut self, source: &FrameSource, side: u8) -> Option<Picture> {
+        let mut trouble = None;
+        let parts = self.parts();
+        let taken = parts.files.take(source, side, false);
+        let found = parts.mattes.find(source, taken, &mut trouble);
+        if trouble.is_some() {
+            parts.files.looks = parts.mattes.looks();
+        }
+        let picture = parts.cutter.picture(source, side, found);
+        self.trouble = trouble.or(self.trouble.take());
+        picture
+    }
+
+    /// The finished frame: `plan` for the main track, then each overlay
+    /// on top in order. BGRA at the decoders' size.
+    pub fn render_with(&mut self, plan: &FramePlan, overlays: &[Overlay]) -> Vec<u8> {
+        if self.parts().files.keeps > 0 {
+            self.parts().files.keep_past(0);
+        }
+        self.draw(plan, overlays)
+    }
+
+    fn draw(&mut self, plan: &FramePlan, overlays: &[Overlay]) -> Vec<u8> {
+        self.played = None;
+        composed(self.size, plan, overlays, |source, side| self.picture(source, side))
+    }
+
+    /// The main track's frame for `plan`, BGRA at the decoders' size.
+    pub fn render(&mut self, plan: &FramePlan) -> Vec<u8> {
+        self.render_with(plan, &[])
+    }
+
+    /// The picture to show while playing, working on those after it in the
+    /// meantime unless the device is quick enough without. It may be one
+    /// from just before, on a device that can't keep up, but never one an
+    /// edit has changed since.
+    pub fn play(&mut self, stretch: &Stretch) -> &[u8] {
+        let now = stretch.shows().0;
+        let asked = (now, Instant::now());
+        let before = self.played.as_ref().map(|played| played.time);
+        let plays_on = self.played.as_mut().is_some_and(|played| {
+            let (at, when) = std::mem::replace(&mut played.asked, asked);
+            // A device that was busy asks for a later moment, but no later
+            // than the time that went by.
+            let went_by = when.elapsed().as_secs_f64();
+            (0.0..=JUMP.max(went_by * 1.5)).contains(&(now - at))
+                && stretch.still_has(played.time, &played.moment)
+        });
+        let before = before.filter(|_| plays_on);
+        let next = match (&mut self.ahead, before) {
+            (_, Some(time)) if time == now => Next::Wait,
+            (Some(ahead), Some(_)) => ahead.next(stretch),
+            _ => Next::None,
+        };
+        match (next, before) {
+            (Next::Wait, Some(time)) => {
+                if let Some(ahead) = &mut self.ahead {
+                    ahead.ask_on(stretch, time, asked.1);
+                }
+            }
+            (Next::Take(skip), Some(_)) => self.play_ahead(stretch, skip, asked),
+            _ => {
+                let moment = stretch.shows().1.clone();
+                let canvas = self.draw(&moment.plan, &moment.overlays);
+                let took = asked.1.elapsed();
+                // On the average: some pictures take no time, and at first
+                // the processor may still be slow from doing nothing.
+                self.taking = if plays_on { (self.taking * 7 + took) / 8 } else { Duration::ZERO };
+                let slow = self.taking.as_secs_f64() >= stretch.frame * QUICK;
+                self.played = Some(Played { time: now, moment: moment.clone(), canvas, asked });
+                // Not after a jump or an edit: more may follow, and all that
+                // was begun would be for nothing. Nor on a quick device.
+                if before.is_some() && slow {
+                    self.parts().files.keep_past(AHEAD + 1);
+                    let parts = self.parts.take().expect("just there");
+                    let ahead = self.ahead.insert(Ahead::playing(parts, took.max(self.taking).as_secs_f64(), moment));
+                    #[cfg(test)]
+                    {
+                        ahead.said = self.said;
+                    }
+                    ahead.ask_on(stretch, now, asked.1);
+                }
+            }
+        }
+        &self.played.as_ref().expect("just drawn, or before").canvas
+    }
+
+    /// Shows the one `skip` after the next of those under way.
+    fn play_ahead(&mut self, stretch: &Stretch, skip: usize, asked: (f64, Instant)) {
+        // The one before it isn't needed any more, and is as large.
+        self.played = None;
+        let taken = self.ahead.as_mut().and_then(|ahead| ahead.take(skip));
+        let Some((time, ready)) = taken else {
+            // A step crashed: this passes it on.
+            self.parts();
+            unreachable!("only a crash ends a step early");
+        };
+        self.trouble = ready.trouble.or(self.trouble.take());
+        let mut pictures = ready.pictures.into_iter();
+        let Moment { plan, overlays } = &*ready.moment;
+        let canvas = composed(self.size, plan, overlays, |_, _| pictures.next().flatten());
+        self.played = Some(Played { time, moment: ready.moment, canvas, asked });
+        if let Some(ahead) = &mut self.ahead {
+            ahead.ask_on(stretch, time, asked.1);
+        }
+    }
+
+    /// Draws one moment after another, several under way at once, and gives
+    /// each with why a background is still there, until `each` says false.
+    pub(crate) fn render_all(
+        &mut self,
+        moments: impl Iterator<Item = Moment>,
+        mut each: impl FnMut(Vec<u8>, Option<String>) -> bool,
+    ) {
+        self.parts();
+        let mut ahead = Ahead::new(self.parts.take().expect("just there"));
+        // One more than there are steps, as nothing here waits for a clock,
+        // but not of those that are 33 MB each.
+        let most = if self.size.0 * self.size.1 > LARGE { STEPS - 1 } else { STEPS + 1 };
+        let mut moments = moments.map(Arc::new).enumerate();
+        loop {
+            while ahead.under_way() < most {
+                let Some((index, moment)) = moments.next() else { break };
+                ahead.ask(index as f64, moment);
+            }
+            if ahead.under_way() == 0 {
+                break;
+            }
+            let Some((_, ready)) = ahead.take(0) else { break };
+            let mut pictures = ready.pictures.into_iter();
+            let Moment { plan, overlays } = &*ready.moment;
+            let canvas = composed(self.size, plan, overlays, |_, _| pictures.next().flatten());
+            if !each(canvas, ready.trouble) {
+                break;
+            }
+        }
+        self.ahead = Some(ahead);
+        self.parts();
+    }
+
+    /// As on a device that takes so much longer to find people.
+    #[cfg(test)]
+    pub(crate) fn slowed(mut self, pause: Duration) -> Self {
+        self.parts().mattes.pause = pause;
+        self
+    }
+
+    /// Leaves out as many pictures as if each took so many seconds.
+    #[cfg(test)]
+    pub(crate) fn said_to_take(mut self, seconds: f64) -> Self {
+        self.said = Some(seconds);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn takes(&self) -> f64 {
+        self.ahead.as_ref().map_or(0.0, Ahead::takes)
+    }
+
+    /// As if the last picture was asked for right now, however long this
+    /// computer took: what comes next is a jump if it is far.
+    #[cfg(test)]
+    pub(crate) fn just_asked(&mut self) {
+        if let Some(played) = &mut self.played {
+            played.asked.1 = Instant::now();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn into_files(mut self) -> Files {
+        self.parts();
+        self.parts.expect("just there").files
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shown(&self) -> Option<&Moment> {
+        self.played.as_ref().map(|played| &*played.moment)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shown_at(&self) -> Option<f64> {
+        self.played.as_ref().map(|played| played.time)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pulse(&self) -> Option<std::sync::Weak<std::sync::atomic::AtomicBool>> {
+        self.ahead.as_ref().map(Ahead::pulse)
+    }
+}
+
+/// Puts a frame together from its pictures: `plan` for the main track, then
+/// each overlay on top in order. Asks for them in the order of
+/// `Moment::sources`.
+fn composed(
+    (width, height): Size,
+    plan: &FramePlan,
+    overlays: &[Overlay],
+    mut picture: impl FnMut(&FrameSource, u8) -> Option<Picture>,
+) -> Vec<u8> {
+    let mut canvas = match plan {
+        FramePlan::Black => layer(width, height, None),
+        FramePlan::Single(source) => {
+            let picture = picture(source, 0);
+            placed(width, height, Some(source), picture)
+        }
+        FramePlan::Blend { from, to, kind, progress } => {
+            let from_frame = from.as_ref().and_then(|source| picture(source, 0));
+            let to_frame = to.as_ref().and_then(|source| picture(source, 1));
+            let a = placed(width, height, from.as_ref(), from_frame);
+            let b = placed(width, height, to.as_ref(), to_frame);
+            blend(*kind, *progress, &a, &b, width, height)
+        }
+    };
+    for (index, overlay) in overlays.iter().enumerate() {
+        if let Some(picture) = picture(&overlay.source, overlay_side(index)) {
+            let target = overlay_box(picture.size, width, height, overlay);
+            paste(&mut canvas, width, height, &picture.frame, target, &overlay.source.look);
+        }
+    }
+    canvas
+}
+
+impl<Decoder> Files<Decoder> {
+    fn with<Other>(self, change: impl Fn(Decoder) -> Other) -> Files<Other> {
+        let all = |decoders: HashMap<DecoderKey, Decoder>| {
+            decoders.into_iter().map(|(key, decoder)| (key, change(decoder))).collect()
+        };
+        let parked = (self.parked.0, all(self.parked.1));
+        let Files { size, upscale, keeps, looks, .. } = self;
+        Files { size, upscale, open: all(self.open), parked, keeps, looks }
+    }
+}
+
+impl Files<IdleDecoder> {
+    pub fn wake(self) -> Files {
+        self.with(IdleDecoder::wake)
+    }
+}
+
+impl Files {
+    /// Keeps the pictures given lately from now on: playing may stop at one.
+    /// With 0, no more than playing on from there takes.
+    pub fn keep_past(&mut self, count: usize) {
+        self.keeps = count;
+        self.open.values_mut().for_each(|decoder| decoder.keep_past(count));
+    }
+
+    pub fn rest(self) -> Files<IdleDecoder> {
+        self.with(VideoDecoder::rest)
+    }
+
+    fn resize(&mut self, size: Size) {
         let mut photos = HashMap::new();
         for (key, mut decoder) in std::mem::take(&mut self.open) {
             let times = if key.double { 2 } else { 1 };
@@ -75,15 +443,10 @@ impl Decoders {
         if parked_size == size {
             self.open.extend(parked);
         }
-        self.masks.clear();
         self.size = size;
     }
 
-    pub fn size(&self) -> (u32, u32) {
-        self.size
-    }
-
-    fn decode(&mut self, source: &FrameSource, side: u8) -> Option<VideoFrame> {
+    fn decode(&mut self, source: &FrameSource, side: u8, time: f64) -> Option<VideoFrame> {
         let kept = source.look.crop.kept();
         let key = DecoderKey {
             path: source.path.clone(),
@@ -109,19 +472,60 @@ impl Decoders {
             };
             // More pixels than the file has would only take time.
             let decoder = if key.double { decoder.without_upscale() } else { decoder };
-            let decoder = if source.reversed { decoder.with_backward() } else { decoder };
+            let mut decoder = if source.reversed { decoder.with_backward() } else { decoder };
+            decoder.keep_past(self.keeps);
             self.open.insert(key.clone(), decoder);
         }
-        self.open.get_mut(&key)?.frame_at(source.time).ok().flatten()
+        self.open.get_mut(&key)?.frame_at(time).ok().flatten()
+    }
+
+    /// Decodes a source's picture, and those that steady its cut-out, unless
+    /// it `goes_on` from the one before.
+    pub fn take(&mut self, source: &FrameSource, side: u8, goes_on: bool) -> Taken {
+        #[cfg(test)]
+        assert!(!source.path.ends_with("crash"), "asked to crash");
+        let Some(cutout) = source.look.cutout else {
+            return Taken { frame: self.decode(source, side, source.time), small: None, before: Vec::new() };
+        };
+        let (path, quality) = (&source.path, cutout.quality);
+        let mut before = Vec::new();
+        if !goes_on && !media::is_still(path) {
+            for time in self.looks.lead_in(path, source.time, source.reversed, quality) {
+                if let Some(frame) = self.decode(source, side, time) {
+                    before.push(self.looks.look(path, &frame, quality, false));
+                }
+            }
+        }
+        let frame = self.decode(source, side, source.time);
+        let small = frame.as_ref().map(|frame| self.looks.look(path, frame, quality, true));
+        Taken { frame, small, before }
+    }
+}
+
+impl Cutter {
+    /// The picture without its background, if that is to go: the copy is
+    /// what it was, small, where it shows blurred.
+    fn cut_out(&mut self, source: &FrameSource, found: Found) -> Option<(VideoFrame, Option<VideoFrame>)> {
+        let mut frame = found.frame?;
+        let (Some(cutout), Some(matte)) = (source.look.cutout, found.matte) else {
+            return Some((frame, None));
+        };
+        let whole = matches!(source.background, Background::Blur(_)).then(|| small(&frame));
+        cutout::cut_out(&mut frame, matte.matte(), &cutout, &mut self.room);
+        let emptied = whole.map(|whole| emptied(whole, &frame));
+        Some((frame, emptied))
     }
 
     /// The source's picture with everything done to it but its placement.
-    fn picture(&mut self, source: &FrameSource, side: u8) -> Option<Picture> {
-        let mut frame = self.decode(source, side)?;
+    pub fn picture(&mut self, source: &FrameSource, side: u8, found: Found) -> Option<Picture> {
+        let (mut frame, mut emptied) = self.cut_out(source, found)?;
         let look = &source.look;
         let mut size = (frame.width as f32, frame.height as f32);
         if look.crop != Crop::default() {
             cut(&mut frame, look.crop);
+            if let Some(emptied) = &mut emptied {
+                cut(emptied, look.crop);
+            }
             // What is left fits (or fills) the canvas like a whole picture.
             let (w, h) = (frame.width as f32, frame.height as f32);
             let (across, down) = (self.size.0 as f32 / w, self.size.1 as f32 / h);
@@ -133,7 +537,11 @@ impl Decoders {
         apply(look, &mut frame.bgra, width);
         crate::effects::apply(&source.effects, source.clip_time, &mut frame);
         // Before the mask: the background shows around it.
-        let behind = self.behind(source, &frame, size);
+        if let Some(emptied) = &mut emptied {
+            let width = emptied.width as usize;
+            apply(look, &mut emptied.bgra, width);
+        }
+        let behind = self.behind(source, &frame, emptied.as_ref(), size);
         if let Some(mask) = look.mask {
             let shape = (width, frame.height as usize);
             let kept = self.masks.get(&side).is_some_and(|(m, s, _)| *m == mask && *s == shape);
@@ -152,8 +560,15 @@ impl Decoders {
     }
 
     /// The canvas behind a main-track picture, if it isn't black and can be
-    /// seen.
-    fn behind(&self, source: &FrameSource, frame: &VideoFrame, size: (f32, f32)) -> Option<Vec<u8>> {
+    /// seen. Blurred, it is the picture itself, or the background taken out
+    /// of it.
+    fn behind(
+        &self,
+        source: &FrameSource,
+        frame: &VideoFrame,
+        emptied: Option<&VideoFrame>,
+        size: (f32, f32),
+    ) -> Option<Vec<u8>> {
         if source.background == Background::Black {
             return None;
         }
@@ -173,46 +588,7 @@ impl Decoders {
                 let [b, g, r, _] = color.to_le_bytes();
                 Some([b, g, r, 255].repeat(width * height))
             }
-            Background::Blur(much) => Some(blurred(frame, width, height, much)),
-        }
-    }
-
-    /// The finished frame: `plan` for the main track, then each overlay
-    /// on top in order. BGRA at the decoders' size.
-    pub fn render_with(&mut self, plan: &FramePlan, overlays: &[Overlay]) -> Vec<u8> {
-        let mut canvas = self.render(plan);
-        let (width, height) = self.size;
-        for (index, overlay) in overlays.iter().enumerate() {
-            let side = 2 + index.min(200) as u8;
-            if let Some(picture) = self.picture(&overlay.source, side) {
-                let target = overlay_box(picture.size, width, height, overlay);
-                paste(&mut canvas, width, height, &picture.frame, target, &overlay.source.look);
-            }
-        }
-        canvas
-    }
-
-    /// The main track's frame for `plan`, BGRA at the decoders' size.
-    pub fn render(&mut self, plan: &FramePlan) -> Vec<u8> {
-        let (width, height) = self.size;
-        match plan {
-            FramePlan::Black => layer(width, height, None),
-            FramePlan::Single(source) => {
-                let picture = self.picture(source, 0);
-                placed(width, height, Some(source), picture)
-            }
-            FramePlan::Blend {
-                from,
-                to,
-                kind,
-                progress,
-            } => {
-                let from_frame = from.as_ref().and_then(|source| self.picture(source, 0));
-                let to_frame = to.as_ref().and_then(|source| self.picture(source, 1));
-                let a = placed(width, height, from.as_ref(), from_frame);
-                let b = placed(width, height, to.as_ref(), to_frame);
-                blend(*kind, *progress, &a, &b, width, height)
-            }
+            Background::Blur(much) => Some(blurred(emptied.unwrap_or(frame), width, height, much)),
         }
     }
 }
@@ -258,20 +634,58 @@ fn cut(frame: &mut VideoFrame, crop: Crop) {
     (frame.width, frame.height, frame.bgra) = (columns.len() as u32, lines.len() as u32, bgra);
 }
 
+/// The longer side of pictures to be blurred: nothing finer than that
+/// survives, so the work is the same at every canvas size.
+const BLURRED: f32 = 120.0;
+
+/// A small copy of a picture, enough to blur.
+fn small(frame: &VideoFrame) -> VideoFrame {
+    let (w, h) = (frame.width as f32, frame.height as f32);
+    let scale = (BLURRED / w.max(h)).min(1.0);
+    let side = |size: f32| ((size * scale).round() as usize).max(1);
+    let from = Pixels { bgra: &frame.bgra, width: frame.width as usize, height: frame.height as usize };
+    let bgra = shrink(from, side(w), side(h));
+    VideoFrame { width: side(w) as u32, height: side(h) as u32, bgra, time: frame.time }
+}
+
+/// A `small` picture without the people that are in `cut`: what is around
+/// them spreads over their place.
+fn emptied(whole: VideoFrame, cut: &VideoFrame) -> VideoFrame {
+    let (width, height) = (whole.width as usize, whole.height as usize);
+    let mut left = whole.bgra.clone();
+    for (pixel, person) in left.chunks_exact_mut(4).zip(small(cut).bgra.chunks_exact(4)) {
+        // Not even an edge of them, which would tint what spreads.
+        let share = 255 - (person[3] as u32 * 3).min(255);
+        pixel.iter_mut().for_each(|value| *value = (*value as u32 * share / 255) as u8);
+    }
+    let mut filled = left.clone();
+    // From near first, then from ever farther away.
+    for radius in [3.0, 8.0, 20.0, 60.0] {
+        let mut spread = left.clone();
+        blur(&mut spread, width, height, radius);
+        for (pixel, near) in filled.chunks_exact_mut(4).zip(spread.chunks_exact(4)) {
+            let missing = 255 - pixel[3] as u32;
+            // Too little to tell a color from is no color.
+            if missing > 0 && near[3] > 8 {
+                for c in 0..4 {
+                    pixel[c] = (pixel[c] as u32 + near[c] as u32 * missing / near[3] as u32).min(255) as u8;
+                }
+            }
+        }
+    }
+    // People everywhere: then they are the background.
+    for (pixel, whole) in filled.chunks_exact_mut(4).zip(whole.bgra.chunks_exact(4)) {
+        if pixel[3] == 0 {
+            pixel.copy_from_slice(whole);
+        }
+    }
+    VideoFrame { bgra: filled, ..whole }
+}
+
 /// A blurred copy of a picture covering the whole canvas.
 fn blurred(frame: &VideoFrame, width: usize, height: usize, much: f32) -> Vec<u8> {
-    // Nothing finer than this survives the blur, so the work is done on a
-    // small copy, the same at every canvas size.
-    const LONGEST: f32 = 120.0;
-    let (w, h) = (frame.width as f32, frame.height as f32);
-    let scale = (LONGEST / w.max(h)).min(1.0);
-    let small = |size: f32| ((size * scale).round() as usize).max(1);
-    let (sw, sh) = (small(w), small(h));
-    let mut bgra = shrink(
-        Pixels { bgra: &frame.bgra, width: frame.width as usize, height: frame.height as usize },
-        sw,
-        sh,
-    );
+    let small = small(frame);
+    let (sw, sh, mut bgra) = (small.width as usize, small.height as usize, small.bgra);
     for pixel in bgra.chunks_exact_mut(4) {
         pixel[3] = 255;
     }
@@ -360,7 +774,7 @@ pub fn paste(canvas: &mut [u8], width: u32, height: u32, frame: &VideoFrame, tar
     let (columns, lines) = (span(cx, rx, width), span(cy, ry, height));
     let alpha = (opacity * 256.0).round() as u32;
     let row = width as usize * 4;
-    let pixel = |x: usize, y: usize| pixel(&frame.bgra, y * sw + x);
+    let at = |x: usize, y: usize| pixel(&frame.bgra, y * sw + x);
     let blend = look.blend;
     // Upright at its own size, on whole pixels: no sampling needed.
     let start = (cx - sw as f32 / 2.0, cy - sh as f32 / 2.0);
@@ -369,24 +783,45 @@ pub fn paste(canvas: &mut [u8], width: u32, height: u32, frame: &VideoFrame, tar
         && (step_y.abs() - 1.0).abs() < 1e-6
         && start.0.fract() == 0.0
         && start.1.fract() == 0.0;
-    for_rows(&mut canvas[lines.start * row..lines.end * row], row, |line, out| {
+    let canvas = &mut canvas[lines.start * row..lines.end * row];
+    // Copying alone is done before many threads have started.
+    let threads = match canvas.len() {
+        ..0x4_0000 => 1,
+        length if exact => length.div_ceil(960 * 540 * 4).min(4),
+        _ => 8,
+    };
+    spread(canvas, row, threads, |line, out| {
         let y = lines.start + line;
-        let out = out[columns.start * 4..columns.end * 4].chunks_exact_mut(4);
         if exact {
             let from = y as i64 - start.1 as i64;
             if from < 0 || from >= sh as i64 {
                 return;
             }
             let from = if look.flip_v { sh - 1 - from as usize } else { from as usize };
-            for (x, out) in columns.clone().zip(out) {
-                let at = x as i64 - start.0 as i64;
-                if at >= 0 && at < sw as i64 {
-                    let at = if look.flip_h { sw - 1 - at as usize } else { at as usize };
-                    lay_over(out, pixel(at, from), alpha, blend);
+            // What of the picture's line is on the canvas.
+            let hidden = (-start.0).max(0.0) as usize;
+            let out = &mut out[(start.0.max(0.0) as usize).min(width as usize) * 4..];
+            let line = &frame.bgra[from * sw * 4..(from + 1) * sw * 4];
+            if look.flip_h {
+                for (out, over) in out.chunks_exact_mut(4).zip(line.chunks_exact(4).rev().skip(hidden)) {
+                    lay_over(out, pixel(over, 0), alpha, blend);
+                }
+                return;
+            }
+            // Most of a picture is solid or empty: several pixels at once.
+            for (out, over) in out.chunks_mut(32).zip(line[(hidden * 4).min(line.len())..].chunks(32)) {
+                let solid = over.chunks_exact(4).fold(255, |all, over| all & over[3]) == 255;
+                if solid && alpha == 256 && blend == BlendMode::Normal && out.len() == over.len() {
+                    out.copy_from_slice(over);
+                } else if over.chunks_exact(4).fold(0, |any, over| any | over[3]) > 0 {
+                    for (out, over) in out.chunks_exact_mut(4).zip(over.chunks_exact(4)) {
+                        lay_over(out, pixel(over, 0), alpha, blend);
+                    }
                 }
             }
             return;
         }
+        let out = out[columns.start * 4..columns.end * 4].chunks_exact_mut(4);
         let dy = y as f32 + 0.5 - cy;
         for (x, out) in columns.clone().zip(out) {
             let dx = x as f32 + 0.5 - cx;
@@ -402,8 +837,8 @@ pub fn paste(canvas: &mut [u8], width: u32, height: u32, frame: &VideoFrame, tar
             let (x0, y0) = ((fx >> 8).min(sw - 1), (fy >> 8).min(sh - 1));
             let (x1, y1) = ((x0 + 1).min(sw - 1), (y0 + 1).min(sh - 1));
             let (wx, wy) = ((fx & 255) as u32, (fy & 255) as u32);
-            let top = lerp(pixel(x0, y0), pixel(x1, y0), wx);
-            let bottom = lerp(pixel(x0, y1), pixel(x1, y1), wx);
+            let top = lerp(at(x0, y0), at(x1, y0), wx);
+            let bottom = lerp(at(x0, y1), at(x1, y1), wx);
             lay_over(out, lerp(top, bottom, wy), alpha, blend);
         }
     });
@@ -734,7 +1169,7 @@ mod tests {
 
     /// A photo, left half red and right half blue, rendered 160x90.
     fn shot(name: &str, size: (u32, u32), change: impl FnOnce(&mut FrameSource)) -> impl Fn(usize, usize) -> [u8; 3] {
-        let path = std::env::temp_dir().join(format!("opencut-render-{}-{name}.png", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gume-render-{}-{name}.png", std::process::id()));
         image::RgbImage::from_fn(size.0, size.1, |x, _| image::Rgb(if x < size.0 / 2 { [255, 0, 0] } else { [0, 0, 255] }))
             .save(&path)
             .unwrap();
@@ -837,7 +1272,7 @@ mod tests {
         }
     }
 
-    /// How long a 1080p frame takes: `cargo test --release -p opencut-editor
+    /// How long a 1080p frame takes: `cargo test --release -p gume-editor
     /// frame_times -- --ignored --nocapture`.
     #[test]
     #[ignore = "a measurement"]

@@ -28,6 +28,8 @@ pub(super) struct Scene {
     pub blocks: Vec<Block>,
     /// Transitions, over the cuts.
     pub bands: Vec<(Rect, bool)>,
+    /// Pauses about to be cut, from x to x, and whether one stays.
+    pub pauses: Vec<(f32, f32, bool)>,
     /// Clips on their way to another place.
     pub ghosts: Vec<Block>,
     /// Where a clip goes between those of the main track: x, y, height.
@@ -180,6 +182,14 @@ impl Painter<'_> {
             self.fill(*band, 3.0, gpui::white().opacity(if *selected { 0.5 } else { 0.3 }));
             if *selected {
                 self.outline(*band, 3.0, 1.5, colors.foreground);
+            }
+        }
+        for (from, to, kept) in &scene.pauses {
+            let rect = Rect::new(*from, 0.0, to - from, self.view.height);
+            if *kept {
+                self.outline(rect, 2.0, 1.0, colors.foreground.opacity(0.4));
+            } else {
+                self.fill(rect, 2.0, colors.destructive.opacity(0.45));
             }
         }
         for x in scene.range.iter().flat_map(|(from, to)| [*from, *to]) {

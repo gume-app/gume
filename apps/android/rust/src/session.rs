@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use editor::ahead::{Moment, Stretch};
 use editor::caption_render::CaptionPainter;
 use editor::captions::{Caption, CaptionTrack, srt};
 use editor::history::{EditState, History};
@@ -133,13 +134,17 @@ impl Bridge {
 
     /// The preview frame at `time` with captions and text drawn in, as
     /// RGBA at most `max_width` × `max_height`. Returns (width, height, pixels).
-    pub fn render_frame(&self, time: f64, max_width: u32, max_height: u32) -> (u32, u32, Vec<u8>) {
-        let (frame, plan, overlays, time, captions, texts) = {
+    /// While `playing`, the clips' next pictures may be begun before they are
+    /// asked for; the next call without it ends that.
+    pub fn render_frame(&self, time: f64, max_width: u32, max_height: u32, playing: bool) -> (u32, u32, Vec<u8>) {
+        let (frame, shown, time, captions, texts) = {
             let session = lock(&self.session);
             let time = session.shown(time);
             let (captions, texts) = session.items_at(time);
             let video = &session.video;
-            (video.output_size(), video.frame_plan(time), video.overlays(time), time, captions, texts)
+            let stretch = if playing { Stretch::around(video, time, session.duration()) } else { None };
+            let shown = stretch.ok_or_else(|| Moment::of(video, time));
+            (video.output_size(), shown, time, captions, texts)
         };
         let (w, h) = (frame.0 as f64, frame.1 as f64);
         let scale = (max_width as f64 / w).min(max_height as f64 / h).min(1.0);
@@ -148,7 +153,10 @@ impl Bridge {
         let mut preview = lock(&self.preview);
         let decoders = preview.get_or_insert_with(|| Decoders::new(size, true));
         decoders.resize(size);
-        let mut pixels = decoders.render_with(&plan, &overlays);
+        let mut pixels = match &shown {
+            Ok(stretch) => decoders.play(stretch).to_vec(),
+            Err(moment) => decoders.render_with(&moment.plan, &moment.overlays),
+        };
         drop(preview);
         self.painter.0.draw_at(&mut pixels, size.0, size.1, captions.iter().chain(&texts), time);
         to_rgba(&mut pixels);
@@ -223,7 +231,7 @@ fn read_files(command: &Command) -> Result<Files, Problem> {
         "replace_media" if command.has("path") => media(),
         "open" => match project_file::load(&path()?) {
             Ok(loaded) => Ok(Files::Project(Box::new(loaded))),
-            Err(error) if error.contains("newer OpenCut") => Err(problem("newer_project", error)),
+            Err(error) if error.contains("newer Gume") => Err(problem("newer_project", error)),
             Err(error) => Err(problem("cannot_open", error)),
         },
         "import_srt" => {

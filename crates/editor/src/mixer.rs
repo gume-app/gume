@@ -303,7 +303,7 @@ mod tests {
     /// Half a second each of silence, 440 Hz, 880 Hz and 440 Hz, softer.
     fn melody(name: &str) -> PathBuf {
         const RATE: usize = 48_000;
-        let path = std::env::temp_dir().join(format!("opencut-melody-{}-{name}.wav", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gume-melody-{}-{name}.wav", std::process::id()));
         let samples: Vec<f32> = (0..RATE * 2)
             .flat_map(|n| {
                 let (tone, level) = [(0.0, 0.0), (440.0, 0.4), (880.0, 0.4), (440.0, 0.1)][n / (RATE / 2)];

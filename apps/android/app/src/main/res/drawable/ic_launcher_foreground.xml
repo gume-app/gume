@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The brand mark (an octagon ring), from brand/marks/icon.svg, scaled
+<!-- The brand mark (a G whose bar is a blade), from brand/marks/icon.svg, scaled
      into the adaptive icon's safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -13,6 +13,6 @@
         android:translateY="102.4">
         <path
             android:fillColor="#000000"
-            android:pathData="M404,193.993V317.007L317.007,404H193.993L107,317.007V193.993L193.993,107H317.007L404,193.993ZM181.25,181.25V329.75H329.75V181.25H181.25Z" />
+            android:pathData="M404 194 L317 107 H194 L107 194 V317 L194 404 H317 L404 317 V238 H276 L218 296 H330 V330 H181 V181 H330 L367 218 Z" />
     </group>
 </vector>

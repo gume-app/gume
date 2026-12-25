@@ -184,7 +184,7 @@ mod tests {
                 .flat_map(|i| [((i % width + shift) * 2).min(255) as u8, (i / width * 4) as u8, 60, 255])
                 .collect()
         };
-        let path = std::env::temp_dir().join(format!("opencut-{}.gif", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gume-{}.gif", std::process::id()));
         let mut gif = GifEncoder::create(&path, (width, height), 15).unwrap();
         for index in 0..15 {
             gif.write_video(&frame(index)).unwrap();

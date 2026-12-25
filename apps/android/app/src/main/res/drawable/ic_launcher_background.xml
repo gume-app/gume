@@ -1,9 +1,57 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The brand icon's pastel gradient. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient
-        android:angle="315"
-        android:startColor="#8EF2F0"
-        android:centerColor="#E9E3EA"
-        android:endColor="#F7C6DD" />
-</shape>
+<!-- The background of brand/marks/icon.svg: a colour from each corner of what
+     launchers show, the middle two thirds. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="768"
+    android:viewportHeight="768">
+    <path
+        android:fillColor="#F4F1F3"
+        android:pathData="M0,0H768V768H0Z" />
+    <path android:pathData="M0,0H768V768H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="128"
+                android:centerY="128"
+                android:gradientRadius="563.2"
+                android:startColor="#FF4FFFFF"
+                android:endColor="#006EE8E8" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0H768V768H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="640"
+                android:centerY="128"
+                android:gradientRadius="563.2"
+                android:startColor="#FFF7E690"
+                android:endColor="#00F7E690" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0H768V768H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="128"
+                android:centerY="640"
+                android:gradientRadius="563.2"
+                android:startColor="#FFB9C2F2"
+                android:endColor="#00B9C2F2" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0H768V768H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="640"
+                android:centerY="640"
+                android:gradientRadius="563.2"
+                android:startColor="#FFFFBDDD"
+                android:endColor="#00F9C2DD" />
+        </aapt:attr>
+    </path>
+</vector>

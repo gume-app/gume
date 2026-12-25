@@ -5,14 +5,17 @@
 /// Runs `work` on every `row` bytes of `data`, spread over a few threads.
 pub fn for_rows(data: &mut [u8], row: usize, work: impl Fn(usize, &mut [u8]) + Sync) {
     // Small pictures aren't worth starting threads for.
-    spread(data, row, data.len() >= 256 * 256 * 4, work);
+    spread(data, row, if data.len() >= 256 * 256 * 4 { 8 } else { 1 }, work);
 }
 
-fn spread(data: &mut [u8], row: usize, worth_it: bool, work: impl Fn(usize, &mut [u8]) + Sync) {
-    let rows = data.len() / row;
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
-    if threads == 1 || rows == 0 || !worth_it {
-        for (y, line) in data.chunks_exact_mut(row).enumerate() {
+/// `for_rows` for any kind of picture, over `most` threads at most: each
+/// makes the others slower, so quick work is better done by few. The last
+/// row may be a short one.
+pub(crate) fn spread<T: Send>(data: &mut [T], row: usize, most: usize, work: impl Fn(usize, &mut [T]) + Sync) {
+    let rows = data.len().div_ceil(row);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(most));
+    if threads <= 1 || rows == 0 {
+        for (y, line) in data.chunks_mut(row).enumerate() {
             work(y, line);
         }
         return;
@@ -22,7 +25,7 @@ fn spread(data: &mut [u8], row: usize, worth_it: bool, work: impl Fn(usize, &mut
         for (index, part) in data.chunks_mut(share * row).enumerate() {
             let work = &work;
             scope.spawn(move || {
-                for (y, line) in part.chunks_exact_mut(row).enumerate() {
+                for (y, line) in part.chunks_mut(row).enumerate() {
                     work(index * share + y, line);
                 }
             });
@@ -60,23 +63,34 @@ pub(crate) fn shrink(from: Pixels, width: usize, height: usize) -> Vec<u8> {
     let mut out = vec![0; width * height * 4];
     let edges = |parts: usize, size: usize| -> Vec<usize> { (0..=parts).map(|n| n * size / parts).collect() };
     let (columns, lines) = (edges(width, from.width), edges(height, from.height));
-    let worth_it = from.bgra.len() >= 256 * 256 * 4;
-    spread(&mut out, width * 4, worth_it, |y, out| {
+    // Each takes about half a millisecond for so many bytes.
+    let threads = from.bgra.len().div_ceil(960 * 540 * 2).min(8);
+    spread(&mut out, width * 4, threads, |y, out| {
         let lines = lines[y]..lines[y + 1].max(lines[y] + 1);
+        // The lines on top of each other first: whole rows at once are quick.
+        // So many fit in 16 bits; of more, some will do.
+        let lines = lines.clone().step_by(lines.len().div_ceil(257));
+        let mut sums = vec![0u16; from.width * 4];
+        for line in lines.clone() {
+            let row = &from.bgra[line * from.width * 4..(line + 1) * from.width * 4];
+            sums.iter_mut().zip(row).for_each(|(sum, value)| *sum += *value as u16);
+        }
+        // Divides by multiplying: most pixels cover equally many.
+        let (mut count, mut share) = (0, 0);
         for (out, span) in out.chunks_exact_mut(4).zip(columns.windows(2)) {
             let columns = span[0]..span[1].max(span[0] + 1);
-            let mut sum = [0u32; 4];
-            for line in lines.clone() {
-                let row = line * from.width;
-                for pixel in from.bgra[(row + columns.start) * 4..(row + columns.end) * 4].chunks_exact(4) {
-                    for (sum, value) in sum.iter_mut().zip(pixel) {
-                        *sum += *value as u32;
-                    }
+            if columns.len() * lines.len() != count {
+                count = columns.len() * lines.len();
+                share = (1 << 40) / count as u64 + 1;
+            }
+            let mut sum = [count as u32 / 2; 4];
+            for pixel in sums[columns.start * 4..columns.end * 4].chunks_exact(4) {
+                for (sum, value) in sum.iter_mut().zip(pixel) {
+                    *sum += *value as u32;
                 }
             }
-            let count = (lines.len() * columns.len()) as u32;
             for (out, sum) in out.iter_mut().zip(sum) {
-                *out = ((sum + count / 2) / count) as u8;
+                *out = ((sum as u64 * share) >> 40) as u8;
             }
         }
     });

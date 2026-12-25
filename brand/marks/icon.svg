@@ -10,7 +10,7 @@
 <path d="M512 0H0V512H512V0Z" fill="url(#paint2_radial_1_16)"/>
 <path d="M512 0H0V512H512V0Z" fill="url(#paint3_radial_1_16)"/>
 </g>
-<path d="M404 193.993V317.007L317.007 404H193.993L107 317.007V193.993L193.993 107H317.007L404 193.993ZM181.25 181.25V329.75H329.75V181.25H181.25Z" fill="black"/>
+<path d="M404 194 L317 107 H194 L107 194 V317 L194 404 H317 L404 317 V238 H276 L218 296 H330 V330 H181 V181 H330 L367 218 Z" fill="black"/>
 </g>
 <defs>
 <radialGradient id="paint0_radial_1_16" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="scale(563.2)">

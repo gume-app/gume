@@ -127,7 +127,7 @@ private val colors = darkColorScheme(
 
 /** Always dark: pictures are judged better with nothing bright around them. */
 @Composable
-fun OpenCutTheme(content: @Composable () -> Unit) {
+fun GumeTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = colors,
         typography = type,

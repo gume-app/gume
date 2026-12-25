@@ -1,4 +1,4 @@
-//! `.opencut` project files: the edit as readable JSON. Media are stored by
+//! `.gume` project files (`.opencut` before the app changed its name): the edit as readable JSON. Media are stored by
 //! absolute path and by path relative to the project, so a project folder
 //! moved together with its media still opens; files that can't be found
 //! are reported so they can be pointed at again (Kdenlive's "relink").
@@ -12,8 +12,10 @@ use crate::captions::CaptionTrack;
 use crate::history::EditState;
 use crate::video_track::{MediaId, VideoTrack};
 
-pub const EXTENSION: &str = "opencut";
+pub const EXTENSION: &str = "gume";
+/// Gume was called OpenCut, and its projects still say so inside.
 const FORMAT: &str = "opencut-project";
+const OLD_EXTENSION: &str = "opencut";
 /// 2: looks, freeze frames, photos and more transitions.
 /// 3: effects, animations, keyframes, masks, crops, blending, filters,
 /// backgrounds, reversed clips, and hidden, locked and named tracks.
@@ -32,6 +34,11 @@ struct ProjectFile {
     video: VideoTrack,
     captions: CaptionTrack,
     texts: CaptionTrack,
+}
+
+/// Whether a file is a project, going by its name.
+pub fn is_project(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| [EXTENSION, OLD_EXTENSION].iter().any(|own| ext.eq_ignore_ascii_case(own)))
 }
 
 /// What says whether this build can read the rest.
@@ -94,21 +101,21 @@ pub fn save(path: &Path, state: &EditState, original: Option<&Path>) -> Result<(
         std::fs::create_dir_all(parent).map_err(|error| format!("Could not save: {error}"))?;
     }
     // Write beside, then swap in, so a crash never leaves half a project.
-    let partial = path.with_extension("opencut-partial");
+    let partial = path.with_extension("gume-partial");
     std::fs::write(&partial, json).map_err(|error| format!("Could not save: {error}"))?;
     std::fs::rename(&partial, path).map_err(|error| format!("Could not save: {error}"))
 }
 
 pub fn load(path: &Path) -> Result<Loaded, String> {
     let json = std::fs::read_to_string(path).map_err(|error| format!("Could not open: {error}"))?;
-    let unreadable = |error| format!("Not an OpenCut project: {error}");
+    let unreadable = |error| format!("Not a Gume project: {error}");
     let header: Header = serde_json::from_str(&json).map_err(unreadable)?;
     if header.format != FORMAT {
-        return Err("Not an OpenCut project".into());
+        return Err("Not a Gume project".into());
     }
     if header.version > VERSION {
         return Err(format!(
-            "This project was made by a newer OpenCut ({}); update to open it",
+            "This project was made by a newer Gume ({}); update to open it",
             header.app_version
         ));
     }
@@ -183,7 +190,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("opencut-project-test-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gume-project-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -193,7 +200,7 @@ mod tests {
     fn a_project_round_trips() {
         let dir = temp("roundtrip");
         let state = sample(&fixture());
-        let path = dir.join("edit.opencut");
+        let path = dir.join("edit.gume");
         save(&path, &state, None).unwrap();
         let loaded = load(&path).unwrap();
         assert!(loaded.missing.is_empty());
@@ -211,7 +218,7 @@ mod tests {
     #[test]
     fn version_2_projects_open_unchanged() {
         let dir = temp("version-2");
-        let path = dir.join("old.opencut");
+        let path = dir.join("old.gume");
         let state = sample(&fixture());
         save(&path, &state, None).unwrap();
         let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -262,18 +269,18 @@ mod tests {
         std::fs::create_dir_all(original.join("media")).unwrap();
         let clip = original.join("media/clip.mp4");
         std::fs::copy(fixture(), &clip).unwrap();
-        save(&original.join("edit.opencut"), &sample(&clip), None).unwrap();
+        save(&original.join("edit.gume"), &sample(&clip), None).unwrap();
 
         // Move the whole folder.
         let moved = dir.join("after");
         std::fs::rename(&original, &moved).unwrap();
-        let loaded = load(&moved.join("edit.opencut")).unwrap();
+        let loaded = load(&moved.join("edit.gume")).unwrap();
         assert!(loaded.missing.is_empty());
         assert_eq!(loaded.state.video.media()[0].path, moved.join("media/clip.mp4"));
 
         // Delete the media: it is reported missing.
         std::fs::remove_file(moved.join("media/clip.mp4")).unwrap();
-        let loaded = load(&moved.join("edit.opencut")).unwrap();
+        let loaded = load(&moved.join("edit.gume")).unwrap();
         assert_eq!(loaded.missing.len(), 1);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -281,7 +288,7 @@ mod tests {
     #[test]
     fn rejects_other_files() {
         let dir = temp("reject");
-        let path = dir.join("other.opencut");
+        let path = dir.join("other.gume");
         std::fs::write(&path, "{\"hello\": 1}").unwrap();
         assert!(load(&path).is_err());
         let _ = std::fs::remove_dir_all(dir);
@@ -290,10 +297,10 @@ mod tests {
     #[test]
     fn a_newer_project_asks_for_an_update() {
         let dir = temp("newer");
-        let path = dir.join("newer.opencut");
+        let path = dir.join("newer.gume");
         let json = r#"{"format": "opencut-project", "version": 99, "app_version": "9.0", "video": "changed"}"#;
         std::fs::write(&path, json).unwrap();
-        assert!(load(&path).err().unwrap().contains("newer OpenCut (9.0)"));
+        assert!(load(&path).err().unwrap().contains("newer Gume (9.0)"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

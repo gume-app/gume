@@ -141,12 +141,12 @@ fn commands_edit_and_report_the_timeline() {
     assert_eq!(state["aspect"], "Original");
     assert_eq!(state["captions"][0]["text"], "Olá");
 
-    let (w, h, pixels) = app.0.render_frame(0.5, 320, 320);
+    let (w, h, pixels) = app.0.render_frame(0.5, 320, 320, false);
     assert_eq!((w, h), (160, 90));
     // RGBA: the red second.
     assert!(pixels[0] > 150 && pixels[2] < 80, "{:?}", &pixels[..4]);
     // The end shows the last picture, not black.
-    let (.., pixels) = app.0.render_frame(state["duration"].as_f64().unwrap(), 320, 320);
+    let (.., pixels) = app.0.render_frame(state["duration"].as_f64().unwrap(), 320, 320, false);
     assert!(pixels[2] > 150, "{:?}", &pixels[..4]);
 
     let mut audio = editor::mixer::TrackAudio::new(app.0.audio_plan(0.0), 48_000);
@@ -181,8 +181,8 @@ fn mistakes_are_told_and_change_nothing() {
         (json!({"op": "merge_selected"}), "nothing_to_join"),
         (json!({"op": "apply_template", "template": "Karaoke"}), "no_captions"),
         (json!({"op": "import", "path": "/nowhere.mp4"}), "cannot_read"),
-        (json!({"op": "open", "path": "/nowhere.opencut"}), "cannot_open"),
-        (json!({"op": "save", "path": "/proc/nowhere/a.opencut"}), "cannot_save"),
+        (json!({"op": "open", "path": "/nowhere.gume"}), "cannot_open"),
+        (json!({"op": "save", "path": "/proc/nowhere/a.gume"}), "cannot_save"),
         (json!({"op": "captions", "source": "777"}), "no_clip"),
         (json!({"op": "export", "path": fixture("rgb-3s.mp4")}), "cannot_save"),
         (json!({"op": "cancel", "job": "nope"}), "bad_command"),
@@ -327,7 +327,7 @@ fn every_transition_goes_on_a_cut() {
         let kind = &kind["value"];
         let state = app.step(json!({"op": "transition", "id": first, "kind": kind, "duration": 0.4}));
         assert_eq!(state["main"][0]["transition"], json!({"kind": kind, "duration": 0.4}));
-        app.0.render_frame(1.0, 160, 160);
+        app.0.render_frame(1.0, 160, 160, false);
     }
     // Its length stays when only the kind changes, and the old names work.
     let state = app.run(json!({"op": "transition", "id": first, "kind": "fade"}));
@@ -365,6 +365,102 @@ fn looks_change_field_by_field() {
     assert_eq!((&state["main"][0]["look"]["zoom"], &state["main"][1]["look"]["zoom"]), (&json!(2.0), &json!(2.0)));
     let state = app.step(json!({"op": "set_look", "id": first, "look": {"zoom": 3}}));
     assert_eq!(state["main"][1]["look"]["zoom"], 2.0);
+}
+
+#[test]
+fn the_background_is_removed_field_by_field() {
+    let (app, [first, second, _]) = App::with_clips();
+    let cutout = |state: &Value, clip: usize| state["main"][clip]["look"]["cutout"].clone();
+    let state = app.step(json!({"op": "set_look", "id": first, "look": {"cutout": {}}}));
+    let on = cutout(&state, 0);
+    assert_eq!((&on["quality"], &on["edge"]), (&json!("Fast"), &json!(0.0)));
+    assert!((on["softness"].as_f64().unwrap() - 0.3).abs() < 1e-6);
+    // Also at a moment, past the limits, and among keyframes.
+    app.run(json!({"op": "add_keyframe", "id": first, "property": "Zoom", "at": 0.5}));
+    let change = json!({"cutout": {"quality": "Fine", "edge": -3, "softness": 0.5}});
+    let state = app.step(json!({"op": "set_look", "id": first, "look": change, "at": 0.25}));
+    assert_eq!(cutout(&state, 0), json!({"quality": "Fine", "edge": -1.0, "softness": 0.5}));
+    assert_eq!(count(&state["main"][0]["keyframe_times"]), 1);
+    let state = app.step(json!({"op": "set_look", "id": first, "look": {"cutout": {"edge": 0.5}}}));
+    assert_eq!(cutout(&state, 0), json!({"quality": "Fine", "edge": 0.5, "softness": 0.5}));
+    // Other changes leave it alone, and it goes to the selected ones together.
+    app.run(json!({"op": "select", "kind": "clip", "id": first}));
+    app.run(json!({"op": "select", "kind": "clip", "id": second, "mode": "toggle"}));
+    let state = app.step(json!({"op": "set_look", "id": first, "look": {"zoom": 2}, "together": true}));
+    assert_eq!((&cutout(&state, 0)["edge"], cutout(&state, 1)), (&json!(0.5), Value::Null));
+    let state = app.step(json!({"op": "set_look", "id": first, "look": {"cutout": {"softness": 0}}, "together": true}));
+    assert_eq!(cutout(&state, 0), json!({"quality": "Fine", "edge": 0.5, "softness": 0.0}));
+    assert_eq!(cutout(&state, 1), json!({"quality": "Fast", "edge": 0.0, "softness": 0.0}));
+    let state = app.step(json!({"op": "set_look", "id": first, "look": {"cutout": null}, "together": true}));
+    assert_eq!((cutout(&state, 0), cutout(&state, 1)), (Value::Null, Value::Null));
+    for wrong in [json!({"quality": "Best"}), json!({"edges": 1}), json!(true)] {
+        assert_eq!(app.fails(json!({"op": "set_look", "id": first, "look": {"cutout": wrong}})), "bad_command");
+    }
+}
+
+#[test]
+fn playing_shows_edits_at_once_where_a_background_goes() {
+    let (app, [first, ..]) = App::with_clips();
+    // Nobody is in it: only what is put behind is left.
+    app.run(json!({"op": "set_look", "id": first, "look": {"cutout": {}}}));
+    let behind = |color: u32| app.run(json!({"op": "set_background", "id": first, "background": {"Color": color}}));
+    let middle = |time: f64, side: u32, playing: bool| {
+        let (width, height, pixels) = app.0.render_frame(time, side, side, playing);
+        assert_eq!(width, side);
+        let at = ((height / 2 * width + width / 2) * 4) as usize;
+        [pixels[at], pixels[at + 1], pixels[at + 2]]
+    };
+    behind(0x00C850);
+    // As a screen asks: twice for each picture of the video.
+    for tick in 0..20 {
+        assert_eq!(middle(tick as f64 / 60.0, 80, true), [0, 0xC8, 0x50], "tick {tick}");
+    }
+    behind(0xF00010);
+    for tick in 20..30 {
+        assert_eq!(middle(tick as f64 / 60.0, 80, true), [0xF0, 0, 0x10], "tick {tick}");
+    }
+    assert_eq!(middle(0.5, 160, false), [0xF0, 0, 0x10], "stopped");
+    // On into the next clip, which keeps its background: all of it green.
+    for tick in 55..70 {
+        let [r, g, b] = middle(tick as f64 / 60.0, 80, true);
+        if tick < 59 {
+            assert_eq!([r, g, b], [0xF0, 0, 0x10], "tick {tick}");
+        } else if tick > 61 {
+            assert!(g > 100 && r < 80 && b < 80, "tick {tick}: {r} {g} {b}");
+        }
+    }
+}
+
+#[test]
+fn what_is_behind_a_person_shows_in_the_preview() {
+    let person = format!("{}/../../../crates/editor/tests/fixtures/person.jpg", env!("CARGO_MANIFEST_DIR"));
+    let pixel = |app: &App, x: f64, y: f64| {
+        let (width, height, pixels) = app.0.render_frame(0.5, 640, 360, false);
+        let at = ((y * height as f64) as usize * width as usize + (x * width as f64) as usize) * 4;
+        [pixels[at], pixels[at + 1], pixels[at + 2]]
+    };
+    let app = App::default();
+    let state = app.run(json!({"op": "import", "path": person, "target": "main"}));
+    let id = state["main"][0]["id"].clone();
+    app.run(json!({"op": "set_background", "id": id, "background": {"Color": 0x00C850}}));
+    let (corner, face) = (pixel(&app, 0.05, 0.05), pixel(&app, 0.48, 0.3));
+    app.run(json!({"op": "set_look", "id": id, "look": {"cutout": {"quality": "Fine"}}}));
+    assert_ne!(corner, [0, 0xC8, 0x50]);
+    // Fine too: the preview is always the fast one.
+    assert_eq!(pixel(&app, 0.05, 0.05), [0, 0xC8, 0x50]);
+    let near = pixel(&app, 0.48, 0.3).iter().zip(face).all(|(now, before)| now.abs_diff(before) < 8);
+    assert!(near, "the person stays");
+
+    // Over another clip, that one shows.
+    let (app, _) = App::with_clips();
+    let below = pixel(&app, 0.05, 0.05);
+    let state = app.run(json!({"op": "import", "path": person, "target": "overlay", "at": 0}));
+    let id = state["lanes"][0]["clips"][0]["id"].clone();
+    app.run(json!({"op": "set_overlay", "id": id, "scale": 1}));
+    assert_ne!(pixel(&app, 0.05, 0.05), below);
+    app.run(json!({"op": "set_look", "id": id, "look": {"cutout": {}}}));
+    assert_eq!(pixel(&app, 0.05, 0.05), below);
+    assert_ne!(pixel(&app, 0.48, 0.3), below);
 }
 
 #[test]
@@ -558,10 +654,10 @@ fn the_preview_changes_size_and_back() {
         let middle = ((h / 2 * w + w / 2) * 4) as usize;
         (w, pixels[middle] > 150 && pixels[middle + 2] < 80)
     };
-    assert_eq!(red(app.0.render_frame(0.5, 160, 160)), (160, true));
-    assert_eq!(red(app.0.render_frame(0.5, 80, 80)), (80, true));
-    assert_eq!(red(app.0.render_frame(0.6, 160, 160)), (160, true));
-    assert_eq!(red(app.0.render_frame(0.1, 80, 80)), (80, true));
+    assert_eq!(red(app.0.render_frame(0.5, 160, 160, false)), (160, true));
+    assert_eq!(red(app.0.render_frame(0.5, 80, 80, false)), (80, true));
+    assert_eq!(red(app.0.render_frame(0.6, 160, 160, false)), (160, true));
+    assert_eq!(red(app.0.render_frame(0.1, 80, 80, false)), (80, true));
 }
 
 #[test]
@@ -877,6 +973,51 @@ fn exports_what_is_asked_for() {
 }
 
 #[test]
+fn a_fine_cutout_asks_for_its_model_before_the_export() {
+    // Nothing is downloaded in an empty folder.
+    let folder = std::env::temp_dir().join(format!("android-{}-no-models", std::process::id()));
+    editor::paths::set_app_data_dir(folder);
+    let (app, [_, second, _]) = App::with_clips();
+    let needs = |options: Value| {
+        let mut command = json!({"op": "estimate"});
+        command.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        app.run(command)["needs_fine_model"].clone()
+    };
+    app.run(json!({"op": "set_look", "id": second, "look": {"cutout": {}}}));
+    assert_eq!(needs(json!({})), false);
+    app.run(json!({"op": "set_look", "id": second, "look": {"cutout": {"quality": "Fine"}}}));
+    assert_eq!(needs(json!({})), true);
+    // Only where it is seen.
+    assert_eq!(needs(json!({"range": [0, 0.5]})), false);
+    assert_eq!(needs(json!({"format": "Wav"})), false);
+    let out = Scratch::new("fine.mp4");
+    app.run(json!({"op": "export", "path": out.text()}));
+    app.wait();
+    let error = app.run(json!({"op": "jobs"}))["export"]["error"].clone();
+    assert!(error.as_str().unwrap().starts_with("fine_model_missing: "), "{error}");
+    assert!(!out.0.exists());
+    let qualities = catalog::catalog()["cutout_qualities"].clone();
+    assert_eq!(qualities[0], json!({"value": "Fast", "label": "Fast", "megabytes": 0, "downloaded": true}));
+    assert_eq!(qualities[1], json!({"value": "Fine", "label": "Fine", "megabytes": 25, "downloaded": false}));
+}
+
+/// With the model that is part of the app, so nothing is fetched.
+#[test]
+fn a_cutout_model_is_a_job_of_its_own() {
+    let app = App::default();
+    assert!(app.run(json!({"op": "jobs"}))["cutout_model"].is_null());
+    app.run(json!({"op": "download_cutout_model", "quality": "Fast"}));
+    app.wait();
+    let jobs = app.run(json!({"op": "jobs"}));
+    assert_eq!(jobs["cutout_model"], json!({"quality": "Fast", "progress": 1.0, "done": true, "error": null}));
+    assert!(jobs["model"].is_null(), "the speech model is another");
+    app.run(json!({"op": "cancel", "job": "cutout_model"}));
+    app.run(json!({"op": "clear", "job": "cutout_model"}));
+    assert!(app.run(json!({"op": "jobs"}))["cutout_model"].is_null());
+    assert_eq!(app.fails(json!({"op": "download_cutout_model", "quality": "Best"})), "bad_command");
+}
+
+#[test]
 fn an_export_can_be_called_off() {
     let (app, _) = App::with_clips();
     let out = Scratch::new("cancelled.mp4");
@@ -1006,6 +1147,7 @@ fn a_reopened_project_keeps_every_setting() {
     let (app, [first, second, third]) = App::with_clips();
     for command in [
         json!({"op": "set_look", "id": first, "look": {"zoom": 1.5, "mask": {"shape": "Heart"}, "blend": "Add"}}),
+        json!({"op": "set_look", "id": second, "look": {"cutout": {"quality": "Fine", "edge": 0.5}}}),
         json!({"op": "set_effects", "id": first, "effects": [{"kind": "Shake", "intensity": 0.5}]}),
         json!({"op": "set_animations", "id": first, "animations": {"exit": {"kind": "Wipe"}}}),
         json!({"op": "add_keyframe", "id": first, "property": "Zoom", "at": 0.5}),
@@ -1026,7 +1168,7 @@ fn a_reopened_project_keeps_every_setting() {
     ] {
         app.run(command);
     }
-    let file = Scratch::new("kept.opencut");
+    let file = Scratch::new("kept.gume");
     let saved = app.run(json!({"op": "save", "path": file.text()}));
     assert_eq!(saved["dirty"], false);
     let other = App::default();
@@ -1045,7 +1187,7 @@ fn a_lost_file_can_be_found_again() {
     std::fs::copy(fixture("rgb-3s.mp4"), &moving.0).unwrap();
     let app = App::default();
     app.run(json!({"op": "import", "path": moving.text(), "target": "main"}));
-    let file = Scratch::new("lost.opencut");
+    let file = Scratch::new("lost.gume");
     app.run(json!({"op": "save", "path": file.text()}));
     std::fs::remove_file(&moving.0).unwrap();
     let state = app.run(json!({"op": "open", "path": file.text()}));
@@ -1074,6 +1216,8 @@ fn the_app_knows_the_defaults() {
         "mask": null, "blend": "Normal",
     });
     assert_eq!(whole(editor::look::Look::default()), look);
+    let cutout = json!({"quality": "Fast", "edge": 0.0, "softness": 0.3_f32});
+    assert_eq!(whole(editor::cutout::Cutout::default()), cutout);
     let sound = json!({
         "pan": 0.0, "denoise": 0.0, "normalize": false, "normalize_gain": 1.0, "equalizer": "Flat", "voice": "None",
     });
@@ -1303,4 +1447,6 @@ fn every_problem_is_translated() {
             assert!(strings.contains(&format!("name=\"engine_error_{code}\"")), "{code}");
         }
     }
+    // Only a job says this one.
+    assert!(STRINGS.iter().all(|strings| strings.contains("name=\"engine_error_fine_model_missing\"")));
 }

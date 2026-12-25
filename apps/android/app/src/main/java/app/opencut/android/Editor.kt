@@ -29,6 +29,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.ln
 
 private const val PREVIEW_SIDE = 720
 /** At rest there is time for more. */
@@ -122,8 +125,10 @@ class Editor(private val context: Context, scope: CoroutineScope) {
         alive.update { it + 1 }
         work.launch(Dispatchers.Default) {
             for (time in frames) {
-                val side = if (moving || dragging) MOVING_SIDE else if (playing) PREVIEW_SIDE else STILL_SIDE
-                val bitmap = Engine.toBitmap(Engine.renderFrame(handle, time, side, side))
+                val moved = moving || dragging
+                val plays = playing
+                val side = if (moved) MOVING_SIDE else if (plays) PREVIEW_SIDE else STILL_SIDE
+                val bitmap = Engine.toBitmap(Engine.renderFrame(handle, time, side, side, plays && !moved))
                 val found = if (playing) null else parseBoxes(ask(patch("op" to "boxes", "at" to time)))
                 withContext(Dispatchers.Main) {
                     preview = bitmap
@@ -275,6 +280,7 @@ class Editor(private val context: Context, scope: CoroutineScope) {
             "empty_range" -> R.string.engine_error_empty_range
             "cancelled" -> R.string.engine_error_cancelled
             "download" -> R.string.engine_error_download
+            "fine_model_missing" -> R.string.engine_error_fine_model_missing
             "busy" -> R.string.engine_error_busy
             "crashed" -> R.string.engine_error_crashed
             // Nothing the user can do about: the engine's words may help someone who can.
@@ -506,6 +512,73 @@ class Editor(private val context: Context, scope: CoroutineScope) {
 
     fun replaceMedia(clip: Long, uri: Uri) = withFile(uri) { edited("replace_media", "id" to clip, "path" to it.absolutePath) }
 
+    /**
+     * Puts a picked video or photo on the main track in the place of this
+     * clip, and the clip over it at the same moment. It fills the frame and
+     * lasts as long as the clip, a shorter video starting over. Nothing else
+     * moves, the frame keeps its shape, and it is one undo step.
+     */
+    fun putBehind(clip: Long, uri: Uri) = withFile(uri) { file ->
+        // Nothing comes between its commands.
+        val reply = withContext(Dispatchers.IO) {
+            synchronized(turn) {
+                sendWaiting()
+                putBehind(clip, file)
+            }
+        }
+        accept(reply)
+        reply
+    }
+
+    /** The commands of it. Hold [turn]. */
+    private fun putBehind(id: Long, file: File): JSONObject {
+        val before = parseTimeline(ask(patch("op" to "state")))
+        val clip = before.main.firstOrNull { it.id == id } ?: return patch("error" to "That clip is gone", "code" to "no_clip")
+        if (before.isLocked(clip)) return patch("error" to "That track is locked", "code" to "locked")
+
+        class Refused(val reply: JSONObject) : Exception()
+        fun step(name: String, vararg fields: Pair<String, Any?>): JSONObject {
+            val reply = ask(patch("op" to name, *fields, "coalesce" to "behind $id"))
+            if (reply.has("error")) throw Refused(reply)
+            return reply
+        }
+        return try {
+            // "Original" follows the first picture, which will be another.
+            if (before.aspect == "Original" && before.main.firstOrNull { it.hasVideo }?.id == id) {
+                val nearest = catalog.aspects.filter { it.ratio != null }.minByOrNull { abs(ln(it.ratio!! / before.ratio)) }
+                if (nearest != null) step("aspect", "value" to nearest.value)
+            }
+            val brought = step("import", "path" to file.absolutePath, "target" to "insert", "at" to clip.start)
+            val first = brought.getJSONObject("result").getJSONArray("clips").getLong(0)
+            val whole = parseTimeline(brought).main.firstOrNull { it.id == first }
+                ?: throw Refused(patch("error" to "That file has no picture", "code" to "unsuitable_media"))
+            // As many as it takes, all as long: a last one could be too short to be a clip.
+            val times = if (whole.held) 1 else ceil(clip.duration / whole.duration - 1e-6).toInt().coerceAtLeast(1)
+            val length = clip.duration / times
+            val behind = List(times) { index ->
+                val piece = if (index == 0) first else {
+                    step("add_media", "media" to whole.media, "target" to "insert", "at" to clip.start + index * length)
+                        .getJSONObject("result").getLong("clip")
+                }
+                step("trim", "id" to piece, "edge" to Edge.End.key, "delta" to length - whole.duration)
+                piece
+            }
+            step("fit", "ids" to behind, "fill" to true)
+            val over = before.lanes.indexOfLast { it.kind == "overlay" } + 1
+            step("move_to", "id" to id, "place" to Place.NewLane(over).toJson(), "start" to clip.start)
+            // The one into the next clip went along with it.
+            if (clip.transition != null && clip.id != before.main.last().id) {
+                step("transition", "id" to behind.last(), "kind" to clip.transition, "duration" to clip.transitionDuration)
+            }
+            step("select", "kind" to "clip", "id" to id).also { ask(patch("op" to "end_drag")) }
+        } catch (refused: Refused) {
+            ask(patch("op" to "end_drag"))
+            // All or nothing.
+            if (parseTimeline(ask(patch("op" to "state"))).edits != before.edits) ask(patch("op" to "undo"))
+            refused.reply
+        }
+    }
+
     fun relink(media: Long, uri: Uri) = withFile(uri) { edited("relink", "media" to media, "path" to it.absolutePath) }
 
     private fun withFile(uri: Uri, use: suspend (File) -> JSONObject) = bringIn(listOf(uri)) { use(it.first()) }
@@ -518,7 +591,7 @@ class Editor(private val context: Context, scope: CoroutineScope) {
     private var opening: Job? = null
 
     /** Where a new project goes, whoever saves it first. */
-    private val fresh by lazy { File(projectsDir(context), "Project ${System.currentTimeMillis()}.opencut") }
+    private val fresh by lazy { File(projectsDir(context), "Project ${System.currentTimeMillis()}.gume") }
 
     /** Whether there is anything to write. A new project without anything in it leaves no file. */
     private fun unsaved(): Boolean {
@@ -648,6 +721,18 @@ class Editor(private val context: Context, scope: CoroutineScope) {
     /** Changes only the fields given, as shown at the playhead: what has keyframes gets one there. */
     fun setLook(id: Long, look: JSONObject, together: Boolean = false, live: Boolean = false) =
         slide(live, "set_look", "id" to id, "look" to look, "at" to playhead, "together" to together)
+
+    /** Removes the background of these clips with the fast quality, as one step. False, and said why, when a track is locked. */
+    fun useFastCutout(clips: List<Clip>): Boolean {
+        endLive()
+        if (clips.any(timeline::isLocked)) {
+            message = context.getString(R.string.engine_error_locked)
+            return false
+        }
+        clips.forEach { setLook(it.id, patch("cutout" to patch("quality" to Cutout.FAST)), live = true) }
+        endLive()
+        return true
+    }
 
     /** Gives every clip the colors and filter of this one. */
     fun colorsToAll(id: Long) { edit("colors_to_all", "id" to id) }
@@ -963,6 +1048,7 @@ class Editor(private val context: Context, scope: CoroutineScope) {
             export = now.export?.let { it.copy(error = it.error?.let(::explainJob)) },
             captions = now.captions?.let { it.copy(error = it.error?.let(::explainJob)) },
             model = now.model?.let { it.copy(error = it.error?.let(::explainJob)) },
+            cutoutModel = now.cutoutModel?.let { it.copy(error = it.error?.let(::explainJob)) },
         )
         val notes = reply.optJSONArray("notes")
         for (index in 0 until (notes?.length() ?: 0)) {
@@ -981,6 +1067,13 @@ class Editor(private val context: Context, scope: CoroutineScope) {
             finish("captions", done.error, if (done.count > 0) written else context.getString(R.string.text_auto_nothing))
         }
         now.model?.takeIf { it.done }?.let { finish("model", it.error, null) }
+        now.cutoutModel?.takeIf { it.done }?.let { done ->
+            // The catalog takes a moment to be read again: nobody should be offered the same download meanwhile.
+            if (done.error == null) catalog = catalog.copy(
+                cutoutQualities = catalog.cutoutQualities.map { if (it.value == done.quality) it.copy(downloaded = true) else it },
+            )
+            finish("cutout_model", done.error, context.getString(R.string.look_cutout_ready))
+        }
     }
 
     /** Says how a job ended and forgets it. Who called it off knows. */
@@ -1045,10 +1138,10 @@ class Editor(private val context: Context, scope: CoroutineScope) {
 
     /** About how big the file will be. */
     suspend fun estimate(options: ExportOptions): Estimate? = question(patch("op" to "estimate", *fields(options)))?.let {
-        Estimate(it.getLong("bytes"), it.getInt("width"), it.getInt("height"), it.getInt("frame_rate"))
+        Estimate(it.getLong("bytes"), it.getInt("width"), it.getInt("height"), it.getInt("frame_rate"), it.optBoolean("needs_fine_model"))
     }
 
-    /** Moves the finished export into the gallery, under OpenCut. When that fails the file stays, to try again. */
+    /** Moves the finished export into the gallery, under the app's name. When that fails the file stays, to try again. */
     fun publish() {
         val source = exportFile ?: return
         if (publishing) return
@@ -1076,7 +1169,14 @@ class Editor(private val context: Context, scope: CoroutineScope) {
         watchJobs()
     }
 
-    /** "export", "captions" or "model". */
+    /** What the fine background removal needs to export. */
+    fun downloadCutoutModel(quality: String = Cutout.FINE) {
+        edit("download_cutout_model", "quality" to quality) ?: return
+        jobs = jobs.copy(cutoutModel = ModelJob(quality, 0f, false, null), busy = true)
+        watchJobs()
+    }
+
+    /** "export", "captions", "model" or "cutout_model". */
     fun cancel(job: String) { run(patch("op" to "cancel", "job" to job)) }
 
     /** Forgets a finished job. */
@@ -1087,6 +1187,7 @@ class Editor(private val context: Context, scope: CoroutineScope) {
         jobs = when (job) {
             "export" -> jobs.copy(export = null)
             "captions" -> jobs.copy(captions = null)
+            "cutout_model" -> jobs.copy(cutoutModel = null)
             else -> jobs.copy(model = null)
         }
         // A model may have been downloaded.
@@ -1101,7 +1202,7 @@ class Editor(private val context: Context, scope: CoroutineScope) {
         cancelImport()
         endLive()
         pause()
-        listOf("export", "captions", "model").forEach(::cancel)
+        listOf("export", "captions", "model", "cutout_model").forEach(::cancel)
         closed = true
         frames.close()
         changes.close()

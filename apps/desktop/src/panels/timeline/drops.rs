@@ -58,8 +58,7 @@ fn is_sound(path: &Path) -> bool {
 }
 
 fn is_project(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(crate::project_file::EXTENSION))
+    crate::project_file::is_project(path)
 }
 
 impl Timeline {

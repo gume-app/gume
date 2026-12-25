@@ -3,16 +3,16 @@
 // the bundle's Frameworks folder (macOS) or beside the binary when shipped.
 fn main() {
     // The version the app reports and compares against releases: the
-    // release workflow sets OPENCUT_VERSION from the tag.
-    println!("cargo:rerun-if-env-changed=OPENCUT_VERSION");
-    let version = std::env::var("OPENCUT_VERSION")
+    // release workflow sets GUME_VERSION from the tag.
+    println!("cargo:rerun-if-env-changed=GUME_VERSION");
+    let version = std::env::var("GUME_VERSION")
         .unwrap_or_else(|_| std::env::var("CARGO_PKG_VERSION").unwrap_or_default());
     let version = version.trim_start_matches("desktop-v").trim_start_matches('v');
-    println!("cargo:rustc-env=OPENCUT_VERSION={version}");
+    println!("cargo:rustc-env=GUME_VERSION={version}");
 
     println!("cargo:rerun-if-env-changed=FFMPEG_DIR");
     let target = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    // The app icon inside OpenCut.exe.
+    // The app icon inside Gume.exe.
     if target == "windows" {
         println!("cargo:rerun-if-changed=packaging/windows/icon.ico");
         let mut resource = winresource::WindowsResource::new();

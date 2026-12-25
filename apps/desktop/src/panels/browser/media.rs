@@ -112,7 +112,7 @@ fn details(asset: &MediaAsset) -> String {
 }
 
 fn is_project(path: &Path) -> bool {
-    path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("opencut"))
+    crate::project_file::is_project(path)
 }
 
 /// The files under `folder` with one of these names.
@@ -767,7 +767,7 @@ mod tests {
 
     #[test]
     fn missing_files_are_found_in_folders_below() {
-        let folder = std::env::temp_dir().join(format!("opencut-find-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("gume-find-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("a/b")).unwrap();
         std::fs::write(folder.join("a/b/clip.mp4"), "").unwrap();
         let found = find_files(folder.clone(), vec![(1, "clip.mp4".into()), (2, "other.mp4".into())]);

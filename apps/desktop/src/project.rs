@@ -1,6 +1,6 @@
 //! The open project: media, the video and caption tracks, and playback.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,10 +19,13 @@ use crate::video_track::{
     VideoTrack,
 };
 
+pub(crate) mod assistant;
 mod clips;
+mod cutout;
 mod exporting;
 mod library;
 mod motion;
+mod pauses;
 mod recording;
 mod selection;
 mod sound;
@@ -30,6 +33,7 @@ mod texts;
 mod ui;
 
 pub(crate) use clips::DropPlace;
+pub(crate) use pauses::{KEEP_OF_PAUSE, SHORTEST_PAUSE};
 pub(crate) use recording::VoiceOver;
 pub(crate) use selection::Marquee;
 pub(crate) use ui::{BrowserTab, InspectorTab, MAX_TIMELINE_ZOOM, PreviewTool, UiState};
@@ -129,6 +133,8 @@ pub(crate) struct Project {
     pub thumbnails: HashMap<MediaId, Arc<RenderImage>>,
     /// Sound outlines for drawing waveforms, `PEAKS_PER_SECOND` per second.
     pub waveforms: HashMap<MediaId, Arc<Vec<f32>>>,
+    /// Media whose sound couldn't be read: no outline will come.
+    unheard: HashSet<MediaId>,
     /// The file each media item's pictures and sound outline were asked
     /// for: undo can give an id another file.
     previewed: HashMap<MediaId, PathBuf>,
@@ -177,6 +183,8 @@ pub(crate) struct Project {
     pub update: Option<crate::update::Update>,
     /// A speech model downloading on its own, from the models list.
     model_download: Option<(Quality, ExportProgress)>,
+    /// The fine background removal model downloading.
+    fine_model_download: Option<ExportProgress>,
     /// The language automatic captions listen for.
     pub caption_language: Language,
     /// What automatic captions listen to.
@@ -194,6 +202,7 @@ pub(crate) struct Project {
     /// Clips whose loudness is being measured.
     measuring: Vec<ClipId>,
     recording: Option<recording::Recording>,
+    pauses: pauses::Pauses,
     /// The microphones found; see `find_microphones`.
     pub microphones: Vec<String>,
     /// The one to record from, or the system's default.
@@ -218,6 +227,7 @@ impl Project {
             playhead: 0.0,
             thumbnails: HashMap::new(),
             waveforms: HashMap::new(),
+            unheard: HashSet::new(),
             previewed: HashMap::new(),
             filmstrips: Default::default(),
             status: None,
@@ -247,6 +257,7 @@ impl Project {
             missing: Vec::new(),
             update: None,
             model_download: None,
+            fine_model_download: None,
             caption_language: Language::from_system(),
             caption_source: CaptionSource::All,
             history: History::default(),
@@ -257,6 +268,7 @@ impl Project {
             beats: HashMap::new(),
             measuring: Vec::new(),
             recording: None,
+            pauses: Default::default(),
             microphones: Vec::new(),
             microphone: None,
             record_muted: true,
@@ -277,6 +289,11 @@ impl Project {
 
     pub(crate) fn is_playing(&self) -> bool {
         self.playing
+    }
+
+    /// Playing forward at normal speed: what comes next is known.
+    pub(crate) fn plays_on(&self) -> bool {
+        self.playing && self.rate == 1.0
     }
 
     /// While recording a voice-over the playhead goes on by itself.
@@ -489,7 +506,7 @@ impl Project {
         }
     }
 
-    fn restore(&mut self, state: EditState, cx: &mut Context<Self>) {
+    pub(crate) fn restore(&mut self, state: EditState, cx: &mut Context<Self>) {
         self.captions = state.captions;
         self.texts = state.texts;
         self.video = state.video;
@@ -517,6 +534,7 @@ impl Project {
     fn forget_previews(&mut self, id: MediaId) -> Vec<Arc<RenderImage>> {
         self.previewed.remove(&id);
         self.waveforms.remove(&id);
+        self.unheard.remove(&id);
         if let Some(beats) = self.beats.remove(&id) {
             beats.cancel.store(true, Ordering::SeqCst);
         }
@@ -820,14 +838,16 @@ impl Project {
                 async move { media::peaks(&path, PEAKS_PER_SECOND).ok() }
             });
             cx.spawn(async move |this, cx| {
-                if let Some(peaks) = reading.await {
-                    let _ = this.update(cx, |project, cx| {
-                        if project.is_current(generation, id, &path) {
-                            project.waveforms.insert(id, Arc::new(peaks));
-                            cx.notify();
+                let peaks = reading.await;
+                let _ = this.update(cx, |project, cx| {
+                    if project.is_current(generation, id, &path) {
+                        match peaks {
+                            Some(peaks) => drop(project.waveforms.insert(id, Arc::new(peaks))),
+                            None => drop(project.unheard.insert(id)),
                         }
-                    });
-                }
+                        cx.notify();
+                    }
+                });
             })
             .detach();
         }
@@ -945,93 +965,91 @@ impl Project {
             self.status = Some("Nothing to listen to there: no sound".into());
             return cx.notify();
         };
+        let (start, end) = (plan.start, plan.end);
+        let place = Box::new(move |project: &mut Self, heard, _: &mut Context<Self>| match heard {
+            Some(Ok(cues)) if !Vec::is_empty(&cues) => {
+                let count = cues.len();
+                project.checkpoint();
+                if source == CaptionSource::All {
+                    project.captions.replace_all(cues);
+                } else {
+                    project.captions.replace_range(start, end, cues);
+                }
+                project.status = Some(format!("Generated {count} captions (Cmd/Ctrl+Z to undo)").into());
+            }
+            _ => {}
+        });
+        self.write_captions(plan, quality, self.caption_language, place, cx);
+    }
+
+    /// Listens to `plan` and gives `place` the captions, in timeline time,
+    /// or why there are none; `None` when another project was opened
+    /// meanwhile. Whoever sets what this returns cancels it.
+    fn write_captions(
+        &mut self,
+        plan: crate::video_track::TranscriptionPlan,
+        quality: Quality,
+        language: Language,
+        place: assistant::Report<Option<Result<Vec<autocaption::Cue>, String>>>,
+        cx: &mut Context<Self>,
+    ) -> Arc<AtomicBool> {
         let (offset, end) = (plan.start, plan.end);
         let cancel = Arc::new(AtomicBool::new(false));
-        let events = autocaption::spawn(
-            plan.sources,
-            end - offset,
-            quality,
-            self.caption_language,
-            cancel.clone(),
-        );
-        self.autocaption = Some(ExportProgress {
-            fraction: 0.0,
-            cancel,
-        });
+        let events = autocaption::spawn(plan.sources, end - offset, quality, language, cancel.clone());
+        self.autocaption = Some(ExportProgress { fraction: 0.0, cancel: cancel.clone() });
         self.status = Some("Preparing automatic captions…".into());
         cx.notify();
         let generation = self.generation;
 
         cx.spawn(async move |this, cx| {
-            while let Ok(event) = events.recv_async().await {
-                let finished = matches!(event, autocaption::Event::Done(_) | autocaption::Event::Failed(_));
+            let heard = loop {
+                let event = match events.recv_async().await {
+                    Ok(autocaption::Event::Done(cues)) => break Ok(cues),
+                    Ok(autocaption::Event::Failed(error)) => break Err(error),
+                    Err(_) => break Err("Listening stopped unexpectedly".into()),
+                    Ok(event) => event,
+                };
                 let _ = this.update(cx, |project, cx| {
                     if project.generation != generation {
-                        // Cancelled by opening another project.
-                        if finished {
-                            project.autocaption = None;
-                            cx.notify();
-                        }
                         return;
                     }
-                    let fraction = match &event {
+                    let (status, fraction) = match event {
                         autocaption::Event::Downloading(f) => {
-                            project.status =
-                                Some(format!("Downloading the speech model… {:.0}%", f * 100.0).into());
-                            Some(*f)
+                            (format!("Downloading the speech model… {:.0}%", f * 100.0), f)
                         }
-                        autocaption::Event::Reading => {
-                            project.status = Some("Reading the sound…".into());
-                            Some(0.0)
-                        }
-                        autocaption::Event::Transcribing(f) => {
-                            project.status = Some(format!("Listening… {:.0}%", f * 100.0).into());
-                            Some(*f)
-                        }
-                        _ => None,
+                        autocaption::Event::Transcribing(f) => (format!("Listening… {:.0}%", f * 100.0), f),
+                        _ => ("Reading the sound…".into(), 0.0),
                     };
-                    match event {
-                        autocaption::Event::Done(cues) => {
-                            project.autocaption = None;
-                            let count = cues.len();
-                            // Back to timeline time, kept inside what was heard.
-                            let cues: Vec<_> = cues
-                                .into_iter()
-                                .map(|(a, b, text)| (a + offset, (b + offset).min(end), text))
-                                .filter(|(a, b, _)| a < b)
-                                .collect();
-                            if count == 0 {
-                                project.status = Some("No speech found".into());
-                            } else {
-                                project.checkpoint();
-                                if source == CaptionSource::All {
-                                    project.captions.replace_all(cues);
-                                } else {
-                                    project.captions.replace_range(offset, end, cues);
-                                }
-                                project.status = Some(
-                                    format!("Generated {count} captions (Cmd/Ctrl+Z to undo)").into(),
-                                );
-                            }
-                        }
-                        autocaption::Event::Failed(error) => {
-                            project.autocaption = None;
-                            project.status = Some(error.into());
-                        }
-                        _ => {
-                            if let (Some(job), Some(fraction)) = (&mut project.autocaption, fraction) {
-                                job.fraction = fraction;
-                            }
-                        }
+                    project.status = Some(status.into());
+                    if let Some(job) = &mut project.autocaption {
+                        job.fraction = fraction;
                     }
                     cx.notify();
                 });
-                if finished {
-                    break;
+            };
+            let _ = this.update(cx, |project, cx| {
+                project.autocaption = None;
+                if project.generation != generation {
+                    // Cancelled by opening another project.
+                    place(project, None, cx);
+                    return cx.notify();
                 }
-            }
+                // Back to timeline time, kept inside what was heard.
+                let heard = heard.map(|cues| {
+                    let cues = cues.into_iter().map(|(a, b, text)| (a + offset, (b + offset).min(end), text));
+                    cues.filter(|(a, b, _)| a < b).collect::<Vec<_>>()
+                });
+                match &heard {
+                    Ok(cues) if cues.is_empty() => project.status = Some("No speech found".into()),
+                    Ok(_) => {}
+                    Err(error) => project.status = Some(error.clone().into()),
+                }
+                place(project, Some(heard), cx);
+                cx.notify();
+            });
         })
         .detach();
+        cancel
     }
 
     /// The model downloading from the models list, and how far along.
@@ -1104,6 +1122,7 @@ impl Project {
     /// Starts the background work: autosave every 30 seconds, one check for
     /// a newer release, and the list of fonts.
     pub(crate) fn start_background_tasks(&mut self, cx: &mut Context<Self>) {
+        cx.background_spawn(async { crate::export::clear_unfinished() }).detach();
         let reading = cx.background_spawn(async { crate::captions::font_families() });
         cx.spawn(async move |this, cx| {
             let fonts = reading.await;
@@ -1162,8 +1181,8 @@ impl Project {
             .ok()?
             .flatten()
             .map(|entry| entry.path())
-            // "autosave.opencut" (older versions), "autosave 1234.opencut"…
-            .filter(|path| path.extension() == first.extension())
+            // "autosave.gume" (older versions), "autosave 1234.gume"…
+            .filter(|path| crate::project_file::is_project(path))
             .filter(|path| path.file_stem().is_some_and(|stem| stem.to_string_lossy().starts_with("autosave")))
             .filter(|path| self.autosave.as_ref() != Some(path))
             .max_by_key(|path| std::fs::metadata(path).and_then(|file| file.modified()).ok())
@@ -1353,6 +1372,8 @@ impl Project {
         pictures.extend(self.thumbnails.drain().map(|(_, picture)| picture));
         release(pictures, cx);
         self.waveforms.clear();
+        self.unheard.clear();
+        self.pauses = Default::default();
         self.previewed = self.video.media().iter().map(|asset| (asset.id, asset.path.clone())).collect();
         let assets: Vec<_> = self
             .video
@@ -1438,7 +1459,7 @@ mod tests {
     use super::*;
 
     pub(super) fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("opencut-desktop-test-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gume-desktop-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -1467,10 +1488,10 @@ mod tests {
         let footage = dir.join("holiday.mp4");
         std::fs::write(&footage, "footage").unwrap();
         let mut project = with_clip(&footage);
-        project.file = Some(dir.join("holiday.opencut"));
+        project.file = Some(dir.join("holiday.gume"));
 
         assert!(project.uses_file(&footage));
-        assert!(project.uses_file(&dir.join("holiday.opencut")));
+        assert!(project.uses_file(&dir.join("holiday.gume")));
         assert!(project.uses_file(&dir.join("../").join(dir.file_name().unwrap()).join("holiday.mp4")));
         assert!(!project.uses_file(&dir.join("new.mp4")));
         #[cfg(unix)]
@@ -1513,11 +1534,11 @@ mod tests {
 
         // A save that fails says so, and keeps the changes and their autosave.
         std::fs::write(dir.join("blocked"), "").unwrap();
-        assert!(!project.save_to(dir.join("blocked/edit.opencut")));
+        assert!(!project.save_to(dir.join("blocked/edit.gume")));
         assert!(project.is_dirty() && project.file.is_none() && own.exists());
         // One that works clears only this session's autosave.
         assert!(project.save_to(dir.join("edit")));
-        assert_eq!(project.file, Some(dir.join("edit.opencut")));
+        assert_eq!(project.file, Some(dir.join("edit.gume")));
         assert!(!project.is_dirty() && !own.exists() && untouched());
 
         // Recovered, it belongs to this session.

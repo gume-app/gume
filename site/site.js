@@ -2,7 +2,7 @@
 // releases.json is written when the page is published (see
 // .github/workflows/pages.yml); GitHub's live list then replaces it.
 // Every release is a pre-release, which /releases/latest leaves out.
-const REPO = "St3rbenK/OpenCut";
+const REPO = "gume-app/gume";
 const FILES = {
   windows: [/-windows-x86_64-setup\.exe$/, /-windows-x86_64\.zip$/],
   macos: [/-macos-universal\.dmg$/, /-macos-universal\.zip$/],
@@ -17,7 +17,7 @@ const EN = {
   macGet: "Download for macOS", macNeeds: "macOS 11 or newer, Apple silicon and Intel", macAlt: "Just the app (.zip)",
   linGet: "Download for Linux", linNeeds: "64-bit, glibc 2.35 or newer, Vulkan",
   andGet: "Download the Android preview", andNeeds: "Android 10 or newer, still being tested",
-  shotAlt: "OpenCut Desktop with a project open: a mountain sunset in the preview, the settings panel, and a timeline with video, music, a title and captions.",
+  shotAlt: "Gume Desktop with a project open: a mountain sunset in the preview, the settings panel, and a timeline with video, music, a title and captions.",
   features: "What you can do",
   f1: "Automatic captions", f1d: "In 30 languages, from one track, one clip or everything. Speech recognition runs on your computer; the audio is not sent to anyone.",
   f2: "Many tracks", f2d: "Layer videos and photos, with music and narration on their own tracks. One click separates a video's sound.",
@@ -27,8 +27,8 @@ const EN = {
   f6: "Ready to post", f6d: "16:9, 9:16, 1:1, 4:5 and 4:3, exported as MP4, GIF or sound only, with the expected file size.",
   install: "The first time you open it", unsigned: "The installers are not signed yet, so your system will show a warning.",
   winHow: "In the SmartScreen warning, choose “More info”, then “Run anyway”. No administrator rights needed.",
-  macHow: "Open the .dmg and drag OpenCut onto Applications. If macOS blocks it, run this in Terminal:",
-  linHow: "Unpack the file and run the installer inside the OpenCut folder. It adds the app to your menu, for your user only. The first export downloads the OpenH264 codec provided by Cisco.",
+  macHow: "Open the .dmg and drag Gume onto Applications. If macOS blocks it, run this in Terminal:",
+  linHow: "Unpack the file and run the installer inside the Gume folder. It adds the app to your menu, for your user only. The first export downloads the OpenH264 codec provided by Cisco.",
   andHow: "This is a preview: exporting is still being tested on some phones. To install a newer version you will have to uninstall the old one, which deletes the app's projects.",
   english: "The app's interface is in English.",
   fork: 'An independent project that started from the code of <a href="https://github.com/OpenCut-app/OpenCut">OpenCut-app/OpenCut</a>. Not affiliated with it.',
@@ -39,7 +39,7 @@ const texts = [...document.querySelectorAll("[data-t]")];
 const PT = Object.fromEntries(texts.map((el) => [el.dataset.t, el.innerHTML]));
 const shot = document.querySelector("[data-t-alt]");
 PT.shotAlt = shot.alt;
-const titles = { pt: document.title, en: "OpenCut Desktop: free video editor for Windows, macOS and Linux" };
+const titles = { pt: document.title, en: "Gume Desktop: free video editor for Windows, macOS and Linux" };
 let lang = "pt";
 let releases = [];
 

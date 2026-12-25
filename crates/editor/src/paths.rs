@@ -16,17 +16,55 @@ pub fn app_data_dir() -> PathBuf {
     if let Some(dir) = DATA_DIR.get() {
         return dir.clone();
     }
+    let folder = data_folder().unwrap_or_else(std::env::temp_dir);
+    folder.join(if cfg!(any(target_os = "macos", windows)) { "Gume" } else { "gume" })
+}
+
+/// Where the apps of this person keep their own files.
+fn data_folder() -> Option<PathBuf> {
     let home = || std::env::var_os("HOME").map(PathBuf::from);
-    let base = if cfg!(target_os = "macos") {
-        home().map(|home| home.join("Library/Application Support/OpenCut"))
-    } else if cfg!(target_os = "windows") {
-        std::env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("OpenCut"))
+    if cfg!(target_os = "macos") {
+        home().map(|home| home.join("Library/Application Support"))
+    } else if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
     } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(|dir| PathBuf::from(dir).join("opencut"))
-            .or_else(|| home().map(|home| home.join(".local/share/opencut")))
-    };
-    base.unwrap_or_else(|| std::env::temp_dir().join("OpenCut"))
+        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home().map(|home| home.join(".local/share")))
+    }
+}
+
+/// Gume was called OpenCut. Its first start brings over what that kept: the
+/// speech models, the recent projects and unsaved work. Nothing is taken from
+/// the old folder, so OpenCut goes on as it was.
+pub fn bring_old_data() {
+    let new = app_data_dir();
+    let old = data_folder().map(|folder| folder.join(if cfg!(any(target_os = "macos", windows)) { "OpenCut" } else { "opencut" }));
+    if let Some(old) = old.filter(|old| old.is_dir() && !new.exists()) {
+        // Whole or not at all.
+        let partial = new.with_extension(format!("new-{}", std::process::id()));
+        if bring(&old, &partial).and_then(|()| std::fs::rename(&partial, &new)).is_err() {
+            let _ = std::fs::remove_dir_all(&partial);
+        }
+    }
+}
+
+fn bring(old: &std::path::Path, new: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(new)?;
+    for entry in std::fs::read_dir(old)? {
+        let entry = entry?;
+        let (from, to) = (entry.path(), new.join(entry.file_name()));
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            bring(&from, &to)?;
+        } else if kind.is_file() {
+            // Models are hundreds of megabytes and never written again: the
+            // same file under two names, where the disk can.
+            let shared = entry.metadata()?.len() > 1 << 20 && std::fs::hard_link(&from, &to).is_ok();
+            if !shared {
+                std::fs::copy(&from, &to)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The user's videos folder, whatever it is called ("Vídeos"), or their
@@ -73,7 +111,7 @@ fn xdg_videos(dirs: &str, home: &std::path::Path) -> Option<PathBuf> {
 /// Unsaved work, written every little while; offered back after a crash
 /// or a close without saving.
 pub fn autosave_file() -> PathBuf {
-    app_data_dir().join("autosave.opencut")
+    app_data_dir().join("autosave.gume")
 }
 
 fn recent_file() -> PathBuf {
@@ -107,6 +145,21 @@ pub fn remember_project(path: &std::path::Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn brings_what_the_old_name_kept() {
+        let folder = std::env::temp_dir().join(format!("gume-old-data-{}", std::process::id()));
+        let (old, new) = (folder.join("old"), folder.join("new"));
+        std::fs::create_dir_all(old.join("models")).unwrap();
+        std::fs::write(old.join("models/big.bin"), vec![7; 2 << 20]).unwrap();
+        std::fs::write(old.join("recent.json"), "[]").unwrap();
+        bring(&old, &new).unwrap();
+        assert_eq!(std::fs::read(new.join("models/big.bin")).unwrap().len(), 2 << 20);
+        // Written to in one, small files don't change in the other.
+        std::fs::write(new.join("recent.json"), "[1]").unwrap();
+        assert_eq!(std::fs::read_to_string(old.join("recent.json")).unwrap(), "[]");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn finds_the_videos_folder_in_any_language() {

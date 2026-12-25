@@ -15,7 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import app.opencut.android.ui.OpenCutTheme
+import app.opencut.android.ui.GumeTheme
 import app.opencut.android.ui.Palette
 import java.io.File
 
@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         Engine.init(filesDir.absolutePath, BuildConfig.VERSION_NAME)
         setContent {
-            OpenCutTheme {
+            GumeTheme {
                 Surface(Modifier.fillMaxSize(), color = Palette.Background) { App() }
             }
         }
@@ -43,9 +43,12 @@ fun App() {
     // The path of the open project, NEW until it is first saved, or null at
     // home. Saved, so a restart by the system comes back to the same edit.
     var open by rememberSaveable { mutableStateOf<String?>(null) }
+    var about by rememberSaveable { mutableStateOf(false) }
     val path = open
-    if (path == null) {
-        HomeScreen(onNew = { open = NEW }, onOpen = { open = it.path })
+    if (path == null && about) {
+        AboutScreen(onClose = { about = false })
+    } else if (path == null) {
+        HomeScreen(onNew = { open = NEW }, onOpen = { open = it.path }, onAbout = { about = true })
     } else {
         EditorScreen(
             project = path.takeIf { it != NEW }?.let(::File),

@@ -3,6 +3,7 @@ package app.opencut.android.panels
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,9 +17,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +32,7 @@ import app.opencut.android.Estimate
 import app.opencut.android.ExportOptions
 import app.opencut.android.Exported
 import app.opencut.android.LocalEditorUi
+import app.opencut.android.MediaFiles
 import app.opencut.android.Panel
 import app.opencut.android.R
 import app.opencut.android.Timeline
@@ -43,6 +47,7 @@ import app.opencut.android.ui.SecondaryButton
 import app.opencut.android.ui.SectionLabel
 import app.opencut.android.ui.Space
 import app.opencut.android.ui.ValueSlider
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** The panels here that work. Until one is listed, the toolbar has no button for it. */
@@ -204,10 +209,36 @@ private fun ExportOptions.over(timeline: Timeline, playhead: Double): ExportOpti
 private fun Go(editor: Editor, options: ExportOptions, onGo: () -> Unit) {
     val context = LocalContext.current
     val timeline = editor.timeline
-    // The size of a picture doesn't change with the playhead.
+    val scope = rememberCoroutineScope()
+    // The size of a picture doesn't change with the playhead, but what it needs does.
     val sized = options.over(timeline, 0.0)
+    val fineHere by remember(timeline, options.format) {
+        derivedStateOf { options.format == "Png" && timeline.fineClips(editor.playhead..editor.playhead).isNotEmpty() }
+    }
     var estimate by remember { mutableStateOf<Estimate?>(null) }
-    LaunchedEffect(sized, timeline.edits, timeline.duration) { estimate = editor.estimate(sized) }
+    // What it needs may have been downloaded meanwhile.
+    val models = editor.catalog.cutoutQualities
+    LaunchedEffect(sized, timeline.edits, timeline.duration, models, fineHere) {
+        estimate = editor.estimate(options.over(timeline, editor.playhead))
+    }
+    var checking by remember { mutableStateOf(false) }
+    // Asks once more: the answer above may be from a moment ago.
+    val go = {
+        if (!checking) {
+            checking = true
+            scope.launch {
+                val now = editor.estimate(options.over(editor.timeline, editor.playhead))
+                checking = false
+                if (now != null) estimate = now
+                if (now?.needsFineModel == true) editor.message = context.getString(R.string.engine_error_fine_model_missing) else onGo()
+            }
+        }
+    }
+    if (estimate?.needsFineModel == true) {
+        FineMissing(editor) { if (editor.useFastCutout(timeline.fineClips(options.over(timeline, editor.playhead).range))) go() }
+        return
+    }
+    FineProgress(editor)
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -222,7 +253,7 @@ private fun Go(editor: Editor, options: ExportOptions, onGo: () -> Unit) {
                 }
             }
         }
-        PrimaryButton(stringResource(R.string.export_start), onGo, enabled = timeline.duration > 0, icon = R.drawable.ic_download)
+        PrimaryButton(stringResource(R.string.export_start), go, enabled = timeline.duration > 0, icon = R.drawable.ic_download)
     }
 }
 
@@ -242,18 +273,21 @@ private fun summary(context: Context, options: ExportOptions, estimate: Estimate
 // --- Afterwards -----------------------------------------------------------
 
 /** Where `MediaFiles.publish` puts each kind. */
-private fun folder(format: String) = when (format) {
-    "M4a", "Wav" -> "Music/OpenCut"
-    "Gif", "Png" -> "Pictures/OpenCut"
-    else -> "Movies/OpenCut"
-}
+private fun folder(context: Context, format: String) = MediaFiles.album(
+    context,
+    when (format) {
+        "M4a", "Wav" -> Environment.DIRECTORY_MUSIC
+        "Gif", "Png" -> Environment.DIRECTORY_PICTURES
+        else -> Environment.DIRECTORY_MOVIES
+    },
+)
 
 @Composable
 private fun Result(editor: Editor, end: Exported, onRetry: () -> Unit, onAgain: () -> Unit) {
     val context = LocalContext.current
     val open = rememberOpener(editor)
     val text = when (end) {
-        is Exported.Saved -> stringResource(R.string.export_saved, folder(end.format))
+        is Exported.Saved -> stringResource(R.string.export_saved, folder(context, end.format))
         Exported.NotSaved -> stringResource(R.string.export_not_saved)
         is Exported.Failed -> stringResource(R.string.export_failed, end.why)
     }

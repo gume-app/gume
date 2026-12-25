@@ -162,7 +162,7 @@ private fun Writing(job: CaptionsStatus, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun ProgressRow(progress: Float?, onCancel: () -> Unit) {
+internal fun ProgressRow(progress: Float?, onCancel: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         if (progress == null) {
             LinearProgressIndicator(Modifier.weight(1f), color = Palette.Primary, trackColor = Palette.Accent)
