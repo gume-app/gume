@@ -21,7 +21,7 @@ final class EditTests: XCTestCase {
         pickTheVideo()
 
         let clips = all("clip")
-        wait(60, "the video is on the timeline") { clips.count == 1 }
+        wait(180, "the video is on the timeline") { clips.count == 1 }
         keep("2-imported")
 
         let start = time
@@ -99,10 +99,12 @@ final class EditTests: XCTestCase {
         // What is in the picker says it can't be tapped: a point on it can.
         press(video.frame)
         // The button that confirms has another name in each iOS: it is always
-        // the last one of the picker's bar.
-        let bar = app.navigationBars.firstMatch
-        XCTAssertTrue(bar.waitForExistence(timeout: 10), "the picker has a bar")
-        let confirm = bar.buttons.allElementsBoundByIndex.map(\.frame).max { $0.maxX < $1.maxX } ?? .zero
+        // the one furthest right in the picker's bars. An iPad with iOS 27 has
+        // two, and the first only has the button that closes.
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), "the picker has a bar")
+        let buttons = app.navigationBars.buttons.allElementsBoundByIndex.map(\.frame)
+        print("The picker's buttons: \(buttons)")
+        guard let confirm = buttons.max(by: { $0.maxX < $1.maxX }) else { return XCTFail("the picker can be confirmed") }
         press(confirm)
         keep("1-picked")
     }

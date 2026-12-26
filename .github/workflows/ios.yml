@@ -25,7 +25,7 @@ jobs:
   simulators:
     name: iPhone and iPad simulators (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -103,12 +103,28 @@ jobs:
             xcrun simctl boot "$device"
             xcrun simctl bootstatus "$device" -b >/dev/null
             xcrun simctl addmedia "$device" out/test.mp4
+            # A simulator just started keeps the machine busy for minutes, most
+            # of all looking at what is in its Photos: that isn't needed here.
+            for service in mediaanalysisd mediaanalysisd.service photoanalysisd; do
+              xcrun simctl spawn "$device" launchctl bootout "system/com.apple.$service" >/dev/null 2>&1 || true
+            done
+            for _ in $(seq 60); do
+              [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -lt "$(sysctl -n hw.ncpu)" ] && break
+              sleep 5
+            done
             (while sleep 1; do ps -axo rss=,comm= | awk '/Gume.app\/Gume$/ {print $1}'; done > "out/$kind-memory.txt") &
             watcher=$!
+            # Where it is, if it takes much longer than it should.
+            (sleep 240; for n in 1 2 3; do
+              pid=$(ps -axo pid=,comm= | awk '/Gume.app\/Gume$/ {print $1; exit}')
+              [ -z "$pid" ] || sample "$pid" 2 -file "out/$kind-stuck-$n.txt" >/dev/null 2>&1 || true
+              sleep 60
+            done) >/dev/null 2>&1 &
+            stuck=$!
             (cd apps/ios && xcodebuild test-without-building -project Gume.xcodeproj -scheme Gume \
               -destination "id=$device" -derivedDataPath build/derived \
               -resultBundlePath "$GITHUB_WORKSPACE/out/$kind.xcresult") > "out/$kind.log" 2>&1 || failed=1
-            kill $watcher || true
+            kill $watcher $stuck || true
             grep -E ' t = |error:|Test Case|SUCCEEDED|FAILED' "out/$kind.log" | tail -60 || true
             sort -n "out/$kind-memory.txt" | tail -1 | awk -v k="$kind" '{print k ": most memory " int($1/1024) " MB"}'
             xcrun xcresulttool export attachments --path "out/$kind.xcresult" --output-path "out/$kind" || true
@@ -123,6 +139,8 @@ jobs:
               "$RUNNER_TEMP/check-export" "$video" || failed=1
             else
               echo "$kind exported nothing"; failed=1
+              xcrun simctl spawn "$device" log show --last 20m --style compact \
+                --predicate 'process == "Gume" OR process CONTAINS[c] "photo"' | tail -20000 > "out/$kind-system.log" || true
             fi
             xcrun simctl shutdown "$device"
           done
