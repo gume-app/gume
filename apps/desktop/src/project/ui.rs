@@ -51,8 +51,11 @@ pub(crate) const MAX_TIMELINE_ZOOM: f32 = 40.0;
 pub(crate) struct UiState {
     pub browser_tab: BrowserTab,
     pub inspector_tab: InspectorTab,
-    /// The media item picked in the library, for replacing or renaming.
-    pub selected_media: Option<MediaId>,
+    /// The media picked in the library, in the order they go on the
+    /// timeline.
+    pub selected_media: Vec<MediaId>,
+    /// Where Shift-click selects from.
+    pub media_anchor: Option<MediaId>,
     /// Edges stick together while dragging on the timeline.
     pub snapping: bool,
     /// 1 shows the whole timeline.
@@ -76,7 +79,8 @@ impl Default for UiState {
         Self {
             browser_tab: BrowserTab::default(),
             inspector_tab: InspectorTab::default(),
-            selected_media: None,
+            selected_media: Vec::new(),
+            media_anchor: None,
             snapping: true,
             timeline_zoom: 1.0,
             tool: PreviewTool::default(),
@@ -100,6 +104,27 @@ impl UiState {
             ..Self::default()
         };
     }
+
+    pub(super) fn pick_media(&mut self, media: Vec<MediaId>) {
+        self.media_anchor = media.last().copied();
+        self.selected_media = media;
+    }
+
+    fn press_media(&mut self, media: MediaId, mode: SelectMode, shown: &[MediaId]) {
+        let at = |id: MediaId| shown.iter().position(|other| *other == id);
+        match (mode, self.media_anchor.and_then(at), at(media)) {
+            (SelectMode::Range, Some(from), Some(to)) => {
+                self.selected_media = shown[from.min(to)..=from.max(to)].to_vec();
+                return;
+            }
+            (SelectMode::Toggle, ..) if self.selected_media.contains(&media) => {
+                self.selected_media.retain(|id| *id != media)
+            }
+            (SelectMode::Toggle, ..) => self.selected_media.push(media),
+            _ => self.selected_media = vec![media],
+        }
+        self.media_anchor = Some(media);
+    }
 }
 
 impl Project {
@@ -113,9 +138,31 @@ impl Project {
         cx.notify();
     }
 
+    /// Selects one media item alone, or none.
     pub(crate) fn select_media(&mut self, media: Option<MediaId>, cx: &mut Context<Self>) {
-        self.ui.selected_media = media;
+        self.ui.pick_media(media.into_iter().collect());
         cx.notify();
+    }
+
+    /// A click on a media item; `shown` is the library as one sees it.
+    pub(crate) fn press_media(&mut self, media: MediaId, mode: SelectMode, shown: &[MediaId], cx: &mut Context<Self>) {
+        self.ui.press_media(media, mode, shown);
+        cx.notify();
+    }
+
+    pub(crate) fn select_all_media(&mut self, shown: Vec<MediaId>, cx: &mut Context<Self>) {
+        self.ui.pick_media(shown);
+        cx.notify();
+    }
+
+    /// Lets go of what a search or a filter hides: nobody should delete
+    /// what they don't see.
+    pub(crate) fn forget_hidden_media(&mut self, shown: &[MediaId], cx: &mut Context<Self>) {
+        let before = self.ui.selected_media.len();
+        self.ui.selected_media.retain(|id| shown.contains(id));
+        if self.ui.selected_media.len() != before {
+            cx.notify();
+        }
     }
 
     pub(crate) fn set_tool(&mut self, tool: PreviewTool, cx: &mut Context<Self>) {
@@ -210,5 +257,26 @@ mod tests {
         // Clips deleted since: the marks reach no further than what is left.
         assert_eq!(marked(Some(2.0), Some(12.0), 10.0), Some((2.0, 10.0)));
         assert_eq!(marked(Some(11.0), Some(12.0), 10.0), None);
+    }
+
+    #[test]
+    fn clicks_with_shift_and_ctrl_pick_several_media() {
+        let mut ui = UiState::default();
+        let shown = [5, 4, 3, 2, 1];
+        ui.press_media(4, SelectMode::Range, &shown);
+        assert_eq!(ui.selected_media, [4]);
+        ui.press_media(2, SelectMode::Range, &shown);
+        assert_eq!(ui.selected_media, [4, 3, 2]);
+        // From the same place, the other way.
+        ui.press_media(5, SelectMode::Range, &shown);
+        assert_eq!(ui.selected_media, [5, 4]);
+        ui.press_media(1, SelectMode::Toggle, &shown);
+        ui.press_media(5, SelectMode::Toggle, &shown);
+        assert_eq!(ui.selected_media, [4, 1]);
+        ui.press_media(3, SelectMode::Replace, &shown);
+        assert_eq!(ui.selected_media, [3]);
+        // Where it began is hidden now.
+        ui.press_media(1, SelectMode::Range, &[2, 1]);
+        assert_eq!(ui.selected_media, [1]);
     }
 }

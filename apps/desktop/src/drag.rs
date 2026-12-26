@@ -71,6 +71,7 @@ impl Project {
     pub(crate) fn drag_media(&self, media: MediaId) -> DragItem {
         let asset = self.video.asset(media);
         let still = asset.is_some_and(|asset| asset.info.still);
+        let several = self.picked_with(media).len();
         let icon = match asset.map(|asset| asset.info.video.is_some()) {
             Some(false) => Icon::Music,
             _ if still => Icon::Image,
@@ -78,19 +79,32 @@ impl Project {
         };
         DragItem {
             what: Dragged::Media(media),
-            label: asset.map_or("Media".into(), |asset| asset.name.clone().into()),
+            label: match asset {
+                _ if several > 1 => format!("{several} files").into(),
+                Some(asset) => asset.name.clone().into(),
+                None => "Media".into(),
+            },
             icon,
             picture: self.thumbnails.get(&media).cloned(),
         }
+    }
+
+    /// What goes along when a media item is dragged: all those selected, if
+    /// it is one of them.
+    pub(crate) fn picked_with(&self, media: MediaId) -> Vec<MediaId> {
+        if self.ui.selected_media.contains(&media) { self.ui.selected_media.clone() } else { vec![media] }
     }
 
     /// Does what dropping `what` on the timeline means. Effects and filters
     /// go on the clip under the mouse, transitions on the nearest cut.
     pub(crate) fn drop_on_timeline(&mut self, what: Dragged, landing: Landing, cx: &mut Context<Self>) {
         match what {
-            Dragged::Media(media) => {
-                self.drop_media(media, landing.place, landing.time, cx);
-            }
+            Dragged::Media(media) => match self.picked_with(media).as_slice() {
+                [_] => {
+                    self.drop_media(media, landing.place, landing.time, cx);
+                }
+                several => self.drop_all_media(several, landing.place, landing.time, cx),
+            },
             Dragged::Text(preset) => {
                 self.add_styled_text(preset, Some(landing.time), cx);
             }
