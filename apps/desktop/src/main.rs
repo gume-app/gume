@@ -16,6 +16,8 @@ use editor::{
 mod components;
 mod drag;
 mod frames;
+#[cfg(all(target_os = "macos", feature = "mac-store"))]
+mod mac_store;
 mod panels;
 mod project;
 mod shell;
@@ -50,6 +52,8 @@ fn main() {
     #[cfg(feature = "assistant-visit")]
     return assistant::visit::run();
 
+    #[cfg(all(target_os = "macos", feature = "mac-store"))]
+    mac_store::set_up();
     editor::paths::bring_old_data();
 
     // Files opened from Finder (double-click, "Open with") arrive as URLs,

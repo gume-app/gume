@@ -1,0 +1,167 @@
+name: iOS
+
+# Builds the iPhone and iPad app and goes through a whole edit in their
+# simulators. Nothing is signed or sent to Apple.
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/ios/**"
+      - "apps/android/rust/**"
+      - "crates/**"
+      - "Cargo.lock"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  simulators:
+    name: iPhone and iPad simulators (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # Xcode 27, on Apple silicon, is what the store asks for from April
+        # 2027; those machines may be long in coming. The Intel one has Xcode 26.
+        os: [macos-26-intel, xcode-27]
+    env:
+      CARGO_TERM_COLOR: always
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the pinned versions
+        id: pins
+        run: |
+          echo "rust=$(sed -n 's/^rust *= *"\(.*\)"/\1/p' .prototools)" >> "$GITHUB_OUTPUT"
+          echo "bun=$(sed -n 's/^bun *= *"\(.*\)"/\1/p' .prototools)" >> "$GITHUB_OUTPUT"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.rust }}
+          targets: aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Cache FFmpeg
+        id: ffmpeg
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/media
+          key: ffmpeg-ios-${{ runner.arch }}-${{ hashFiles('crates/media/setup/**') }}
+
+      - name: Make the test video, and the tool that checks the exported one
+        run: |
+          xcodebuild -version
+          mkdir -p out
+          for tool in make-video check-export; do swiftc apps/ios/tools/$tool.swift -o "$RUNNER_TEMP/$tool"; done
+          "$RUNNER_TEMP/make-video" out/test.mp4
+
+      - name: Build the engine for simulators
+        run: apps/ios/build-engine.sh iphonesimulator
+
+      - name: Keep FFmpeg, also when a test fails
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/media
+          key: ffmpeg-ios-${{ runner.arch }}-${{ hashFiles('crates/media/setup/**') }}
+
+      - name: Build the app and its test
+        run: |
+          cd apps/ios
+          xcodebuild build-for-testing -project Gume.xcodeproj -scheme Gume \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/derived \
+            ARCHS=$(uname -m) CODE_SIGNING_ALLOWED=NO -quiet
+          du -sh build/derived/Build/Products/Release-iphonesimulator/Gume.app
+
+      - name: Edit and export on an iPhone and an iPad
+        run: |
+          failed=0
+          for kind in iPhone iPad; do
+            # The biggest ones: their pictures are the size the store asks for.
+            [ $kind = iPhone ] && wanted='iPhone.*Pro Max' || wanted='iPad Pro 13'
+            device=$(xcrun simctl list devices available -j | jq -r --arg kind "$kind" --arg wanted "$wanted" \
+              '[.devices | to_entries | sort_by(.key) | reverse[] | .value[]] |
+               (map(select(.name | test($wanted))) + map(select(.name | startswith($kind))))[0].udid')
+            xcrun simctl boot "$device"
+            xcrun simctl bootstatus "$device" -b >/dev/null
+            xcrun simctl addmedia "$device" out/test.mp4
+            # A simulator just started keeps the machine busy for minutes, most
+            # of all looking at what is in its Photos: that isn't needed here.
+            for service in mediaanalysisd mediaanalysisd.service photoanalysisd; do
+              xcrun simctl spawn "$device" launchctl bootout "system/com.apple.$service" >/dev/null 2>&1 || true
+            done
+            for _ in $(seq 60); do
+              [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -lt "$(sysctl -n hw.ncpu)" ] && break
+              sleep 5
+            done
+            (while sleep 1; do ps -axo rss=,comm= | awk '/Gume.app\/Gume$/ {print $1}'; done > "out/$kind-memory.txt") &
+            watcher=$!
+            # Where it is, if it takes much longer than it should.
+            (sleep 240; for n in 1 2 3; do
+              pid=$(ps -axo pid=,comm= | awk '/Gume.app\/Gume$/ {print $1; exit}')
+              [ -z "$pid" ] || sample "$pid" 2 -file "out/$kind-stuck-$n.txt" >/dev/null 2>&1 || true
+              sleep 60
+            done) >/dev/null 2>&1 &
+            stuck=$!
+            (cd apps/ios && xcodebuild test-without-building -project Gume.xcodeproj -scheme Gume \
+              -destination "id=$device" -derivedDataPath build/derived \
+              -resultBundlePath "$GITHUB_WORKSPACE/out/$kind.xcresult") > "out/$kind.log" 2>&1 || failed=1
+            kill $watcher $stuck || true
+            grep -E ' t = |error:|Test Case|SUCCEEDED|FAILED' "out/$kind.log" | tail -60 || true
+            sort -n "out/$kind-memory.txt" | tail -1 | awk -v k="$kind" '{print k ": most memory " int($1/1024) " MB"}'
+            xcrun xcresulttool export attachments --path "out/$kind.xcresult" --output-path "out/$kind" || true
+            home=$(xcrun simctl get_app_container "$device" app.gume.studio data || true)
+            cat "$home/tmp/playback.txt" || true
+            # The app saved it to Photos, beside the one it was made from.
+            video=
+            while read -r file; do cmp -s "$file" out/test.mp4 || video=$file; done < <(find \
+              "$HOME/Library/Developer/CoreSimulator/Devices/$device/data/Media/DCIM" -iname '*.mp4')
+            if [ -n "$video" ]; then
+              cp "$video" "out/$kind-exported.mp4"
+              "$RUNNER_TEMP/check-export" "$video" || failed=1
+            else
+              echo "$kind exported nothing"; failed=1
+              xcrun simctl spawn "$device" log show --last 20m --style compact \
+                --predicate 'process == "Gume" OR process CONTAINS[c] "photo"' | tail -20000 > "out/$kind-system.log" || true
+            fi
+            xcrun simctl shutdown "$device"
+          done
+          exit $failed
+
+      # What a device needs is another build: it must compile and link too.
+      - name: Build for devices, unsigned
+        if: ${{ !cancelled() }}
+        run: |
+          apps/ios/build-engine.sh iphoneos
+          cd apps/ios
+          xcodebuild build -project Gume.xcodeproj -scheme Gume -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/derived CODE_SIGNING_ALLOWED=NO -quiet
+          app=build/derived/Build/Products/Release-iphoneos/Gume.app
+          du -sh "$app" "$app"/Frameworks/* "$app/Gume"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Gume.zip" && du -h "$RUNNER_TEMP/Gume.zip"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-simulators-${{ matrix.os }}
+          path: |
+            out
+            !out/*.xcresult

@@ -101,9 +101,15 @@ pub fn save(path: &Path, state: &EditState, original: Option<&Path>) -> Result<(
         std::fs::create_dir_all(parent).map_err(|error| format!("Could not save: {error}"))?;
     }
     // Write beside, then swap in, so a crash never leaves half a project.
-    let partial = path.with_extension("gume-partial");
+    let name = path.with_extension("gume-partial");
+    let partial = crate::paths::unfinished(path, &name.file_name().unwrap_or_default().to_string_lossy());
     std::fs::write(&partial, json).map_err(|error| format!("Could not save: {error}"))?;
-    std::fs::rename(&partial, path).map_err(|error| format!("Could not save: {error}"))
+    crate::paths::finish(&partial, path).map_err(|error| format!("Could not save: {error}"))?;
+    state.video.media().iter().for_each(|asset| crate::paths::keep(&asset.path));
+    if let Some(original) = original {
+        crate::paths::keep(original);
+    }
+    Ok(())
 }
 
 pub fn load(path: &Path) -> Result<Loaded, String> {
@@ -122,6 +128,16 @@ pub fn load(path: &Path) -> Result<Loaded, String> {
     let file: ProjectFile = serde_json::from_str(&json).map_err(unreadable)?;
     let mut video = file.video;
     let folder = path.parent().unwrap_or(Path::new("."));
+    let reached: Vec<(MediaId, PathBuf)> = video
+        .media()
+        .iter()
+        .map(|asset| (asset.id, crate::paths::reach(&asset.path), &asset.path))
+        .filter(|(_, now, before)| now != *before)
+        .map(|(id, now, _)| (id, now))
+        .collect();
+    for (id, path) in reached {
+        video.set_media_path(id, path);
+    }
     // A file not at its old place may have moved along with the project.
     let mut missing = Vec::new();
     let moved: Vec<(MediaId, PathBuf)> = video
@@ -150,7 +166,7 @@ pub fn load(path: &Path) -> Result<Loaded, String> {
             video,
         },
         missing,
-        original: file.original,
+        original: file.original.map(|original| crate::paths::reach(&original)),
     })
 }
 

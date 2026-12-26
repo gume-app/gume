@@ -4,6 +4,7 @@ members = [
   'apps/android/rust',
   'apps/assistant',
   'apps/desktop',
+  'apps/ios/rust',
   'crates/editor',
   'crates/media',
 ]

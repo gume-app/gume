@@ -93,7 +93,7 @@ impl Link {
             card: None,
             pressed: false,
         };
-        if std::fs::read_to_string(switch_file()).is_ok_and(|text| text.trim() == "on") {
+        if !cfg!(feature = "mac-store") && std::fs::read_to_string(switch_file()).is_ok_and(|text| text.trim() == "on") {
             link.listen(cx);
         }
         // The socket file goes with the window.
