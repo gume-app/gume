@@ -35,7 +35,10 @@ final class SoundPlayer: @unchecked Sendable {
         output.mainMixerNode.outputVolume = isMuted ? 0 : 1
         guard (try? output.start()) != nil else { return }
         // A few chunks ahead are enough, and an edit is heard sooner.
-        let room = DispatchSemaphore(value: 6)
+        // Made with none and given its places after: the system ends the app when
+        // one goes away with fewer than it was made with, as at the end here.
+        let room = DispatchSemaphore(value: 0)
+        for _ in 0..<6 { room.signal() }
         var waiting = 0
         while goesOn, let chunk = sound.next() {
             let count = chunk.count / 2

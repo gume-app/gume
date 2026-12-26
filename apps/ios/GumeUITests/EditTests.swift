@@ -38,6 +38,13 @@ final class EditTests: XCTestCase {
         find("delete").tap()
         wait(10, "a part was deleted") { clips.count == 1 && self.length != whole }
 
+        // To the very end, where the sound ends by itself.
+        find("play").tap()
+        wait(60, "it began") { self.find("play").label == "Pause" }
+        wait(120, "it played to the end") { self.find("play").label == "Play" }
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertEqual(app.state, .runningForeground, "it is still open after the end")
+
         app.buttons["Text"].firstMatch.tap()
         let words = find("words")
         words.tap()
