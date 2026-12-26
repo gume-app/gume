@@ -27,23 +27,30 @@ final class EditTests: XCTestCase {
         let start = time
         find("play").tap()
         Thread.sleep(forTimeInterval: 4)
-        find("play").tap()
+        // It may have ended by itself: a tap takes many seconds on a slow machine.
+        if find("play").label == "Pause" { find("play").tap() }
         XCTAssertNotEqual(time, start, "it played")
         keep("3-played")
+
+        // To the very end, where the sound ends by itself.
+        if find("play").label == "Play" { find("play").tap() }
+        wait(120, "it played to the end") { self.isAtTheEnd && self.find("play").label == "Play" }
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertEqual(app.state, .runningForeground, "it is still open after the end")
+
+        // Back to the middle with a finger, to have what to split.
+        let timeline = find("timeline").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.1))
+        timeline.press(
+            forDuration: 0.05, thenDragTo: timeline.withOffset(CGVector(dx: 200, dy: 0)), withVelocity: .slow,
+            thenHoldForDuration: 0.5)
+        wait(60, "the time went back") { !self.isAtTheEnd }
 
         let whole = length
         clips.firstMatch.tap()
         find("split").tap()
-        wait(10, "the clip was split") { clips.count == 2 }
+        wait(60, "the clip was split") { clips.count == 2 }
         find("delete").tap()
-        wait(10, "a part was deleted") { clips.count == 1 && self.length != whole }
-
-        // To the very end, where the sound ends by itself.
-        find("play").tap()
-        wait(60, "it began") { self.find("play").label == "Pause" }
-        wait(120, "it played to the end") { self.find("play").label == "Play" }
-        Thread.sleep(forTimeInterval: 2)
-        XCTAssertEqual(app.state, .runningForeground, "it is still open after the end")
+        wait(60, "a part was deleted") { clips.count == 1 && self.length != whole }
 
         app.buttons["Text"].firstMatch.tap()
         let words = find("words")
@@ -89,6 +96,10 @@ final class EditTests: XCTestCase {
     private var time: String { find("time").label }
     /// "0:01.3 / 0:12.0": what is after the bar.
     private var length: String { time.components(separatedBy: "/").last ?? "" }
+    private var isAtTheEnd: Bool {
+        let parts = time.components(separatedBy: " / ")
+        return parts.count == 2 && parts[0] == parts[1]
+    }
 
     private func wait(_ seconds: Double, _ what: String, until isTrue: @escaping () -> Bool) {
         let expected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in isTrue() }, object: nil)
