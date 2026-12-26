@@ -15,6 +15,7 @@ pub mod session;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use editor::mixer::TrackAudio;
+use editor::render::Settle;
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JFloatArray, JString};
 use jni::sys::{jboolean, jbyteArray, jdouble, jfloatArray, jint, jlong, jstring};
@@ -124,13 +125,32 @@ pub extern "system" fn Java_app_opencut_android_Engine_renderFrame(
     max_width: jint,
     max_height: jint,
     playing: jboolean,
+    soon: jboolean,
 ) -> jbyteArray {
     let (width, height) = (max_width.max(2) as u32, max_height.max(2) as u32);
-    let frame = guarded(None, || Some(bridge(handle).render_frame(time, width, height, playing != 0)));
+    let frame = guarded(None, || {
+        let (bridge, playing) = (bridge(handle), playing != 0);
+        Some(if soon != 0 {
+            bridge.render_soon(time, width, height, playing)
+        } else {
+            bridge.render_frame(time, width, height, playing)
+        })
+    });
     match frame {
         Some((w, h, rgba)) => picture(&mut env, &[], w, h, &rgba),
         None => std::ptr::null_mut(),
     }
+}
+
+/// 0 when there is nothing left to do, 1 when there is, 2 when the last
+/// picture is to be drawn again.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_opencut_android_Engine_settleFrame(_: JNIEnv, _: JClass, handle: jlong) -> jint {
+    guarded(0, || match bridge(handle).settle() {
+        Settle::Done => 0,
+        Settle::More => 1,
+        Settle::Redraw => 2,
+    })
 }
 
 #[unsafe(no_mangle)]

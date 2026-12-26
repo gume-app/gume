@@ -104,9 +104,11 @@ fun split(width: Dp, height: Dp, ratio: Float, need: TimelineNeed, panel: Panel?
     // The row being worked on isn't left half under the main track.
     val timeline = Metrics.CompactRuler + Metrics.LeastRows + if (offMain) 52.dp else 0.dp
     val spare = height - transport - timeline - frame
-    val fits = spare >= height * 0.36f
+    // Resolution and frame rate at a glance matter more than a large picture.
+    val least = height * if (panel == Panel.Export) 0.5f else 0.36f
+    val fits = spare >= least
     val shows = fits || panel.timed && height >= RoomForBoth
-    val high = if (shows) spare.coerceIn(height * 0.36f, height * 0.44f) else height * 0.36f
+    val high = if (shows) spare.coerceIn(least, maxOf(least, height * 0.44f)) else least
     return Split(frame, high, timeline, shows, !shows, true)
 }
 

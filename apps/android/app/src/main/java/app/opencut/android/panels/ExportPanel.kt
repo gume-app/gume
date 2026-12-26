@@ -131,7 +131,8 @@ private fun Settings(editor: Editor, options: ExportOptions, onChange: (ExportOp
         val same = stringResource(R.string.export_same, editor.timeline.frameRate.roundToInt())
         // Its own type: a null in a chip row means that nothing is chosen.
         ChipRow(
-            catalog.frameRates.map { (it?.toString() ?: same) to (it ?: 0) }, options.frameRate ?: 0,
+            // The highest first: at the end of the row nobody finds it.
+            catalog.frameRates.sortedByDescending { it ?: Int.MAX_VALUE }.map { (it?.toString() ?: same) to (it ?: 0) }, options.frameRate ?: 0,
             { onChange(options.copy(frameRate = it.takeIf { rate -> rate > 0 })) },
         )
         SectionLabel(stringResource(R.string.export_quality))

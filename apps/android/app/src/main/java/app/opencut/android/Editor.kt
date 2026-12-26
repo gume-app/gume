@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -125,15 +126,7 @@ class Editor(private val context: Context, scope: CoroutineScope) {
         alive.update { it + 1 }
         work.launch(Dispatchers.Default) {
             for (time in frames) {
-                val moved = moving || dragging
-                val plays = playing
-                val side = if (moved) MOVING_SIDE else if (plays) PREVIEW_SIDE else STILL_SIDE
-                val bitmap = Engine.toBitmap(Engine.renderFrame(handle, time, side, side, plays && !moved))
-                val found = if (playing) null else parseBoxes(ask(patch("op" to "boxes", "at" to time)))
-                withContext(Dispatchers.Main) {
-                    preview = bitmap
-                    if (found != null) boxes = found
-                }
+                do draw(time) while (drawAgain())
             }
         }
         work.launch(Dispatchers.Default) {
@@ -151,6 +144,30 @@ class Editor(private val context: Context, scope: CoroutineScope) {
                 autosave()
             }
         }
+    }
+
+    private suspend fun draw(time: Double) {
+        val moved = moving || dragging
+        val plays = playing
+        val side = if (moved) MOVING_SIDE else if (plays) PREVIEW_SIDE else STILL_SIDE
+        val bitmap = Engine.toBitmap(Engine.renderFrame(handle, time, side, side, plays && !moved, soon = true))
+        val found = if (playing) null else parseBoxes(ask(patch("op" to "boxes", "at" to time)))
+        withContext(Dispatchers.Main) {
+            preview = bitmap
+            if (found != null) boxes = found
+        }
+    }
+
+    /** Gets ready for the next moment until one is asked for. True when there is a better picture of the last one. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun drawAgain(): Boolean {
+        while (frames.isEmpty) {
+            when (Engine.settleFrame(handle)) {
+                0 -> return false
+                2 -> return true
+            }
+        }
+        return false
     }
 
     private fun ask(command: JSONObject) = JSONObject(Engine.command(handle, command.toString()))

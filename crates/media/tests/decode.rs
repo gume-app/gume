@@ -69,6 +69,58 @@ fn playing_backward_shows_the_same_frames() {
     assert_eq!(color(&backward.frame_at(9.0).unwrap().unwrap()), 'b');
 }
 
+/// Moved through by hand, on and back, with more or less time in between to
+/// get ready: every frame is the one decoding from the start gives.
+#[test]
+fn turning_back_shows_the_same_frames() {
+    let mut plain = media::VideoDecoder::open(&fixture(), 80, 80).unwrap();
+    let frames: Vec<_> = (0..90).map(|n| plain.frame_at(n as f64 / 30.0).unwrap().unwrap()).collect();
+    // A little memory, to run out of it, and as much as there is.
+    for share in [0.001, 1.0] {
+        let mut moved = media::VideoDecoder::open(&fixture(), 80, 80).unwrap().with_turning_back();
+        let (mut chance, mut at, mut went_back) = (7u32, 60i32, 0);
+        let mut roll = |sides: u32| {
+            chance = chance.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (chance >> 16) % sides
+        };
+        for step in 0..1500 {
+            // Mostly on in one direction for a while, now and then a jump.
+            let way = if step / 25 % 3 == 2 { 1 } else { -1 };
+            at = if roll(40) == 0 { roll(90) as i32 } else { at + way * roll(4) as i32 };
+            if !(0..95).contains(&at) {
+                at = roll(90) as i32;
+            }
+            let expected = &frames[at.min(89) as usize];
+            let time = at as f64 / 30.0;
+            // In a hurry it may be another at first, but is there soon.
+            if roll(2) == 0 {
+                let (near, exact) = moved.frame_near(time, std::time::Duration::ZERO).unwrap();
+                assert!(near.is_some() && (!exact || near.unwrap().time == expected.time), "step {step}, frame {at}");
+                while !moved.is_ready() {
+                    assert!(moved.prepare(share), "step {step}, frame {at}: gave up");
+                }
+                assert!(moved.frame_near(time, std::time::Duration::ZERO).unwrap().1);
+            }
+            let frame = moved.frame_at(time).unwrap().unwrap();
+            assert_eq!(frame.time, expected.time, "step {step}, frame {at}");
+            let off = frame.bgra.iter().zip(&expected.bgra).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            assert!(off <= 4, "step {step}, frame {at}: {off}");
+            went_back += i32::from(moved.goes_back());
+            for _ in 0..roll(30) {
+                moved.prepare(share);
+            }
+        }
+        assert!(went_back > 500, "{went_back}");
+        // It comes to an end.
+        assert!((0..400).any(|_| !moved.prepare(share)));
+        moved.stop_going_back();
+        // Far from there it is as any other.
+        for n in [89, 30] {
+            assert!(moved.frame_at(n as f64 / 30.0).unwrap().unwrap().bgra == frames[n].bgra);
+        }
+    }
+}
+
 #[test]
 fn keyframes_come_by_themselves() {
     let mut decoder = media::VideoDecoder::open(&fixture(), 80, 80).unwrap();

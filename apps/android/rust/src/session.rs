@@ -16,7 +16,7 @@ use editor::caption_render::CaptionPainter;
 use editor::captions::{Caption, CaptionTrack, srt};
 use editor::history::{EditState, History};
 use editor::project_file;
-use editor::render::Decoders;
+use editor::render::{Decoders, Settle};
 use editor::video_track::{AudioSource, MediaId, VideoTrack};
 use serde_json::{Value, json};
 
@@ -137,6 +137,23 @@ impl Bridge {
     /// While `playing`, the clips' next pictures may be begun before they are
     /// asked for; the next call without it ends that.
     pub fn render_frame(&self, time: f64, max_width: u32, max_height: u32, playing: bool) -> (u32, u32, Vec<u8>) {
+        self.frame(time, (max_width, max_height), playing, false)
+    }
+
+    /// `render_frame` for a preview under a finger: going back it doesn't
+    /// wait for long, but gives the nearest picture there is, until `settle`
+    /// says to ask again.
+    pub fn render_soon(&self, time: f64, max_width: u32, max_height: u32, playing: bool) -> (u32, u32, Vec<u8>) {
+        self.frame(time, (max_width, max_height), playing, true)
+    }
+
+    /// While nobody waits for a picture: a few milliseconds of work on what
+    /// may be asked for next.
+    pub fn settle(&self) -> Settle {
+        lock(&self.preview).as_mut().map_or(Settle::Done, Decoders::settle)
+    }
+
+    fn frame(&self, time: f64, max: (u32, u32), playing: bool, soon: bool) -> (u32, u32, Vec<u8>) {
         let (frame, shown, time, captions, texts) = {
             let session = lock(&self.session);
             let time = session.shown(time);
@@ -147,14 +164,15 @@ impl Bridge {
             (video.output_size(), shown, time, captions, texts)
         };
         let (w, h) = (frame.0 as f64, frame.1 as f64);
-        let scale = (max_width as f64 / w).min(max_height as f64 / h).min(1.0);
+        let scale = (max.0 as f64 / w).min(max.1 as f64 / h).min(1.0);
         let side = |length: f64| ((length * scale) as u32).max(2) & !1;
         let size = (side(w), side(h));
         let mut preview = lock(&self.preview);
-        let decoders = preview.get_or_insert_with(|| Decoders::new(size, true));
+        let decoders = preview.get_or_insert_with(|| Decoders::new(size, true).for_moving());
         decoders.resize(size);
         let mut pixels = match &shown {
             Ok(stretch) => decoders.play(stretch).to_vec(),
+            Err(moment) if soon => decoders.render_soon(&moment.plan, &moment.overlays),
             Err(moment) => decoders.render_with(&moment.plan, &moment.overlays),
         };
         drop(preview);

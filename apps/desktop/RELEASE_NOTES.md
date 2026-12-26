@@ -4,6 +4,12 @@ Gume desktop app, built with GPUI (100% Rust), decoding with FFmpeg.
 its first start brings over your recent projects, unsaved work and speech models. On Windows and Linux it takes the place
 of OpenCut; on a Mac, drag OpenCut to the Trash when you are happy with Gume.
 
+**New in 0.13.4**
+- **Dragging back is far smoother**, on computers and phones: Gume gets the pictures before the playhead ready, and shows
+  the nearest one until the very one is there.
+- **Android**: the export screen shows the frames per second at once, 60 among the first.
+- **Fixed**: the last picture of an export had no length, so a video at 60 frames a second said it had a little more.
+
 **New in 0.13.3**
 - **One bar at the top** on Mac and Windows, in place of two: the window's buttons are in Gume's own bar, and the editor
   gets the extra room.
