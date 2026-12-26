@@ -22,6 +22,9 @@ const JUMP: f64 = 0.25;
 /// Pixels of a canvas from which on exports keep fewer of them.
 const LARGE: u32 = 2560 * 1440;
 
+/// How long `Decoders::render_soon` waits for a file: about a frame.
+const PATIENCE: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(20) };
+
 /// Draws the timeline's pictures, keeping what the next may need.
 pub struct Decoders {
     size: Size,
@@ -67,6 +70,14 @@ pub(crate) struct Files<Decoder = VideoDecoder> {
     parked: (Size, HashMap<DecoderKey, Decoder>),
     /// How many pictures decoders keep to go back to.
     keeps: usize,
+    /// Whether they get ready to go back by themselves.
+    turns_back: bool,
+    /// How long to wait for the very picture, if not for as long as it takes,
+    /// and whether the last ones had another in its place.
+    patience: Option<Duration>,
+    rough: bool,
+    /// Those the last picture took.
+    lately: Vec<DecoderKey>,
     pub looks: Looks,
 }
 
@@ -90,6 +101,15 @@ pub(crate) struct Cutter {
 
 type Size = (u32, u32);
 
+/// What `Decoders::settle` came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settle {
+    /// The last picture was only near what was asked for: now that is there.
+    Redraw,
+    More,
+    Done,
+}
+
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct DecoderKey {
     path: PathBuf,
@@ -112,7 +132,18 @@ pub(crate) struct Picture {
 impl Parts {
     fn new(size: Size, upscale: bool, mattes: Mattes) -> Self {
         let (open, parked) = (HashMap::new(), ((0, 0), HashMap::new()));
-        let files = Files { size, upscale, open, parked, keeps: 0, looks: mattes.looks() };
+        let files = Files {
+            size,
+            upscale,
+            open,
+            parked,
+            keeps: 0,
+            turns_back: false,
+            patience: None,
+            rough: false,
+            lately: Vec::new(),
+            looks: mattes.looks(),
+        };
         let cutter = Cutter { size, upscale, masks: HashMap::new(), room: cutout::Room::default() };
         Self { files, mattes, cutter }
     }
@@ -177,6 +208,50 @@ impl Decoders {
         self.size
     }
 
+    /// For previews moved through by hand: going back is as smooth as going
+    /// on, at the cost of some memory while it lasts. Call `settle` between
+    /// pictures.
+    pub fn for_moving(mut self) -> Self {
+        self.parts().files.turns_back = true;
+        self
+    }
+
+    /// `render_with` for a preview that is `for_moving`: going back it
+    /// doesn't wait for long, but gives the nearest picture there is.
+    /// `settle` tells when to ask again.
+    pub fn render_soon(&mut self, plan: &FramePlan, overlays: &[Overlay]) -> Vec<u8> {
+        self.parts().files.patience = Some(PATIENCE);
+        let canvas = self.render_with(plan, overlays);
+        self.parts().files.patience = None;
+        canvas
+    }
+
+    /// Whether the picture `render_soon` gave last is the one asked for.
+    pub fn is_exact(&self) -> bool {
+        self.parts.as_ref().is_none_or(|parts| !parts.files.rough)
+    }
+
+    /// While nobody waits for a picture: does a few milliseconds of the work
+    /// that the next ones may take.
+    pub fn settle(&mut self) -> Settle {
+        // Those at work ahead have their own way.
+        let Some(parts) = &mut self.parts else { return Settle::Done };
+        let files = &mut parts.files;
+        if files.rough && files.is_ready() {
+            files.rough = false;
+            return Settle::Redraw;
+        }
+        match (files.prepare(), files.rough) {
+            (true, _) => Settle::More,
+            // It went wrong: asked again, it starts over.
+            (false, true) => {
+                files.rough = false;
+                Settle::Redraw
+            }
+            (false, false) => Settle::Done,
+        }
+    }
+
     /// The source's picture with everything done to it but its placement.
     fn picture(&mut self, source: &FrameSource, side: u8) -> Option<Picture> {
         let mut trouble = None;
@@ -202,6 +277,9 @@ impl Decoders {
 
     fn draw(&mut self, plan: &FramePlan, overlays: &[Overlay]) -> Vec<u8> {
         self.played = None;
+        let files = &mut self.parts().files;
+        files.lately.clear();
+        files.rough = false;
         composed(self.size, plan, overlays, |source, side| self.picture(source, side))
     }
 
@@ -406,8 +484,8 @@ impl<Decoder> Files<Decoder> {
             decoders.into_iter().map(|(key, decoder)| (key, change(decoder))).collect()
         };
         let parked = (self.parked.0, all(self.parked.1));
-        let Files { size, upscale, keeps, looks, .. } = self;
-        Files { size, upscale, open: all(self.open), parked, keeps, looks }
+        let Files { size, upscale, keeps, turns_back, patience, rough, lately, looks, .. } = self;
+        Files { size, upscale, open: all(self.open), parked, keeps, turns_back, patience, rough, lately, looks }
     }
 }
 
@@ -472,11 +550,50 @@ impl Files {
             };
             // More pixels than the file has would only take time.
             let decoder = if key.double { decoder.without_upscale() } else { decoder };
-            let mut decoder = if source.reversed { decoder.with_backward() } else { decoder };
+            let mut decoder = if source.reversed {
+                decoder.with_backward()
+            } else if self.turns_back {
+                decoder.with_turning_back()
+            } else {
+                decoder
+            };
             decoder.keep_past(self.keeps);
             self.open.insert(key.clone(), decoder);
         }
-        self.open.get_mut(&key)?.frame_at(time).ok().flatten()
+        // Into a clip from its end: the next step goes back too.
+        let back = self.turns_back && self.open.values().any(VideoDecoder::goes_back);
+        let decoder = self.open.get_mut(&key)?;
+        if back && !self.lately.contains(&key) {
+            decoder.turn_back();
+        }
+        if self.turns_back && !self.lately.contains(&key) {
+            self.lately.push(key);
+        }
+        // Finding people takes the pictures in their order.
+        let Some(patience) = self.patience.filter(|_| source.look.cutout.is_none()) else {
+            return decoder.frame_at(time).ok().flatten();
+        };
+        let (frame, exact) = decoder.frame_near(time, patience).ok()?;
+        self.rough |= !exact;
+        frame
+    }
+
+    /// Whether what the last picture takes is there by now.
+    fn is_ready(&self) -> bool {
+        self.lately.iter().filter_map(|key| self.open.get(key)).all(VideoDecoder::is_ready)
+    }
+
+    fn prepare(&mut self) -> bool {
+        let share = 1.0 / self.lately.len().max(1) as f64;
+        let mut more = false;
+        for (key, decoder) in &mut self.open {
+            if !self.lately.contains(key) {
+                decoder.stop_going_back();
+            } else if !more {
+                more = decoder.prepare(share);
+            }
+        }
+        more
     }
 
     /// Decodes a source's picture, and those that steady its cut-out, unless
@@ -1311,5 +1428,46 @@ mod tests {
             let target = Target { center: (960.0, 540.0), size: (1920.0, 1080.0) };
             time(blend.label(), &mut |frame| paste(&mut canvas, 1920, 1080, frame, target, &look));
         }
+    }
+
+    /// Dragged back through two clips with another on top: what shows in the
+    /// end is what an export would, and only the preview is ever rough.
+    #[test]
+    fn a_preview_settles_on_the_very_picture() {
+        use crate::video_track::{LaneKind, VideoTrack};
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../media/tests/fixtures/rgb-3s.mp4");
+        let info = media::probe(&path).unwrap();
+        let mut track = VideoTrack::default();
+        let media = track.add_media(path, info);
+        track.append(media).unwrap();
+        track.append(media).unwrap();
+        track.add_to_lane(LaneKind::Video, media, 1.0).unwrap();
+        let (mut moved, mut plain) = (Decoders::new((160, 90), true).for_moving(), Decoders::new((160, 90), true));
+        let mut redrawn = 0;
+        for step in (0..170).rev().chain(20..60) {
+            let time = (step as f64 + 0.5) / 30.0;
+            let (plan, overlays) = (track.frame_plan(time), track.overlays(time));
+            let mut canvas = moved.render_soon(&plan, &overlays);
+            // Now and then the hand doesn't wait.
+            for _ in 0..if step % 4 == 0 { usize::MAX } else { 3 } {
+                match moved.settle() {
+                    Settle::Redraw => {
+                        canvas = moved.render_soon(&plan, &overlays);
+                        redrawn += 1;
+                    }
+                    Settle::More => {}
+                    Settle::Done => break,
+                }
+            }
+            if moved.is_exact() {
+                let expected = plain.render_with(&plan, &overlays);
+                let off = canvas.iter().zip(&expected).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+                assert!(off <= 4, "step {step}: {off}");
+            } else {
+                assert!(step % 4 != 0, "step {step} never settled");
+            }
+        }
+        assert!(redrawn > 0, "nothing was rough");
+        assert!(plain.settle() == Settle::Done);
     }
 }

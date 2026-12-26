@@ -699,6 +699,8 @@ pub(crate) mod tests {
         for frame in (0..13).map(|n| n * 3 / 2) {
             let stretch = around(&track, frame);
             decoders.play(&stretch);
+            // As on a screen: what was asked for has the time to be done.
+            std::thread::sleep(Duration::from_secs_f64(1.5 / track.frame_rate()));
             let shown = (decoders.shown_at().unwrap() * track.frame_rate()).round() as i64;
             assert!(shown >= last && (frame - 4..=frame).contains(&shown), "{shown} at {frame}, after {last}");
             different += (shown > last) as usize;

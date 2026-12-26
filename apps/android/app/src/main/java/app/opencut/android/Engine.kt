@@ -27,9 +27,17 @@ object Engine {
     @JvmStatic external fun command(handle: Long, json: String): String
     /**
      * While [playing], the next pictures may be begun before they are asked for: call it once
-     * more without it when playing ends.
+     * more without it when playing ends. With [soon] a finger that goes back doesn't wait for the
+     * very picture, but gets the nearest there is: [settleFrame] tells when to ask again.
      */
-    @JvmStatic external fun renderFrame(handle: Long, time: Double, maxWidth: Int, maxHeight: Int, playing: Boolean): ByteArray?
+    @JvmStatic external fun renderFrame(
+        handle: Long, time: Double, maxWidth: Int, maxHeight: Int, playing: Boolean, soon: Boolean,
+    ): ByteArray?
+    /**
+     * A few milliseconds of work on what may be asked for next, while nobody waits for a picture:
+     * 0 when there is none left, 1 when there is, 2 when the last picture is to be drawn again.
+     */
+    @JvmStatic external fun settleFrame(handle: Long): Int
     @JvmStatic external fun thumbnail(handle: Long, media: Long, width: Int, height: Int): ByteArray?
     /**
      * What a choice of the catalog's filters, effects or transitions looks like on a picture from

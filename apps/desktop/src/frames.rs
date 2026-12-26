@@ -10,7 +10,7 @@ use media::VideoFrame;
 
 use crate::captions::{Caption, CaptionId};
 use crate::project::TextTrack;
-use crate::render::Decoders;
+use crate::render::{Decoders, Settle};
 use crate::video_track::{FramePlan, Overlay};
 
 /// Pixels in the largest frame the preview normally renders, whatever its
@@ -66,7 +66,7 @@ impl Renderer {
         let mut bgra = if let (true, Some((.., bgra))) = (kept, &self.video) {
             bgra.clone()
         } else {
-            let decoders = self.decoders.get_or_insert_with(|| Decoders::new(request.size, true));
+            let decoders = self.decoders.get_or_insert_with(|| Decoders::new(request.size, true).for_moving());
             // Keeps what was worked out for the pictures, like where people are.
             decoders.resize(request.size);
             let bgra = match &request.stretch {
@@ -76,8 +76,10 @@ impl Renderer {
                     decoders.play(stretch).to_vec()
                 }
                 None => {
-                    let bgra = decoders.render_with(&request.plan, &request.overlays);
-                    self.video = Some((request.plan.clone(), request.overlays.clone(), request.size, bgra.clone()));
+                    let bgra = decoders.render_soon(&request.plan, &request.overlays);
+                    self.video = decoders.is_exact().then(|| {
+                        (request.plan.clone(), request.overlays.clone(), request.size, bgra.clone())
+                    });
                     bgra
                 }
             };
@@ -97,6 +99,20 @@ impl Renderer {
         }
         Rendered { frame: VideoFrame { width, height, bgra, time: 0.0 }, boxes, trouble }
     }
+
+    /// Gets ready for what may be asked for next, until `wanted`. True when
+    /// the last picture is to be drawn again, better.
+    fn settle(&mut self, wanted: impl Fn() -> bool) -> bool {
+        let Some(decoders) = &mut self.decoders else { return false };
+        while !wanted() {
+            match decoders.settle() {
+                Settle::Redraw => return true,
+                Settle::More => {}
+                Settle::Done => break,
+            }
+        }
+        false
+    }
 }
 
 impl FrameServer {
@@ -111,8 +127,13 @@ impl FrameServer {
                     while let Ok(newer) = incoming.try_recv() {
                         request = newer;
                     }
-                    if results.send(renderer.render(&request)).is_err() {
-                        break;
+                    loop {
+                        if results.send(renderer.render(&request)).is_err() {
+                            return;
+                        }
+                        if !renderer.settle(|| !incoming.is_empty() || incoming.is_disconnected()) {
+                            break;
+                        }
                     }
                 }
             })
