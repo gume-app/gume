@@ -7,7 +7,7 @@ mod samples;
 mod sounds;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, Entity, FontWeight, ListAlignment, ListState, PathPromptOptions, Pixels,
+    AnyElement, ClickEvent, Context, Div, Entity, FocusHandle, FontWeight, ListAlignment, ListState, PathPromptOptions, Pixels,
     Point, SharedString, Subscription, Window, canvas, div, prelude::*, px,
 };
 use std::path::PathBuf;
@@ -37,6 +37,9 @@ const GAP: f32 = 8.;
 
 pub(crate) struct Browser {
     project: Entity<Project>,
+    /// The library's shortcuts act while this panel has the keyboard: it
+    /// was the last thing clicked.
+    focus: FocusHandle,
     samples: samples::Samples,
     /// What a right click or a menu button shows.
     menu: Entity<ContextMenu>,
@@ -64,6 +67,7 @@ struct Edit<T> {
 
 impl Browser {
     pub(crate) fn new(project: Entity<Project>, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
         let search = cx.new(|cx| TextInput::new("Search", cx).bare());
         let mut subscriptions = vec![
             cx.observe(&project, |this, _, cx| {
@@ -72,7 +76,7 @@ impl Browser {
             }),
             Self::search_field(&search, cx),
         ];
-        let menu = cx.new(|_| ContextMenu::new([]));
+        let menu = cx.new(|_| ContextMenu::new([]).back_to(focus.clone()));
         subscriptions.push(cx.observe(&menu, |this, _, cx| {
             this.menu_changes = this.menu_changes.saturating_sub(1);
             cx.notify();
@@ -81,6 +85,7 @@ impl Browser {
         subscriptions.extend(captions.fields().map(|field| Self::search_field(field, cx)));
         Self {
             project,
+            focus,
             samples: Default::default(),
             menu,
             menu_changes: 0,
@@ -96,7 +101,11 @@ impl Browser {
 
     /// Redraws as a field changes; Escape empties it.
     fn search_field(field: &Entity<TextInput>, cx: &mut Context<Self>) -> Subscription {
-        cx.observe(field, |_, _, cx| cx.notify()).detach();
+        cx.observe(field, |this, _, cx| {
+            this.forget_hidden(cx);
+            cx.notify();
+        })
+        .detach();
         cx.subscribe(field, |_, field, done: &FieldDone, cx| {
             if !done.keep {
                 field.update(cx, |field, cx| field.set_content("", cx));
@@ -110,6 +119,7 @@ impl Browser {
             self.media.renaming = None;
             self.captions.editing = None;
         }
+        self.forget_hidden(cx);
         self.follow_sound(cx);
         self.follow_playhead(cx);
     }
@@ -383,6 +393,7 @@ impl Render for Browser {
             |_, _, _, _| {},
         );
         card(window)
+            .track_focus(&self.focus)
             .relative()
             .flex()
             .flex_col()

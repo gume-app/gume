@@ -4,19 +4,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, ExternalPaths, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent,
+    AnyElement, App, Bounds, ClickEvent, Context, ExternalPaths, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent,
     ObjectFit, Window, canvas, div, fill, img, point, prelude::*, px, size,
 };
 
 use super::cards::CORNER;
 use super::{Browser, Edit, GAP, PADDING, Pick, field_box, hint, scrolling, short_time};
 use crate::assets::Icon;
+use crate::captions::SelectMode;
 use crate::components::{
-    Button, ButtonSize, ButtonVariant, ContextMenuItem, ContextMenuItemVariant, Tooltip, icon_view, one_line, tile,
+    Button, ButtonSize, ButtonVariant, ContextMenuItem, ContextMenuItemVariant, Tooltip, icon_view, leave_field, one_line, tile,
     tile_action, tile_badge, tile_grid,
 };
 use crate::drag::drag_preview;
-use crate::project::{ImportTarget, PEAKS_PER_SECOND, Project};
+use crate::project::{BrowserTab, DropPlace, ImportTarget, PEAKS_PER_SECOND, Project};
 use crate::theme::ActiveTheme;
 use crate::video_track::{LaneKind, MediaAsset, MediaId};
 
@@ -166,6 +167,126 @@ pub(super) fn outline(peaks: Arc<Vec<f32>>, duration: f64, played: f32, color: H
 }
 
 impl Browser {
+    /// The media in the open tab, as arranged there; none in the tabs that
+    /// show something else. In the Audio tab the videos come last, after as
+    /// many sounds as the number says.
+    fn shown_media(&self, cx: &App) -> (Vec<MediaId>, usize) {
+        let project = self.project.read(cx);
+        let query = self.search.read(cx).content().to_string();
+        let ids = match project.ui.browser_tab {
+            BrowserTab::Media => {
+                let found = arranged(project.video.media(), &query, &self.media, |id| project.is_media_used(id));
+                found.into_iter().map(|asset| asset.id).collect::<Vec<_>>()
+            }
+            BrowserTab::Audio => {
+                let (videos, sounds) = super::sounds::heard(project.video.media(), &query);
+                let first = sounds.len();
+                return (sounds.iter().chain(&videos).map(|asset| asset.id).collect(), first);
+            }
+            _ => Vec::new(),
+        };
+        let all = ids.len();
+        (ids, all)
+    }
+
+    fn in_library(&self, cx: &App) -> bool {
+        matches!(self.project.read(cx).ui.browser_tab, BrowserTab::Media | BrowserTab::Audio)
+    }
+
+    /// Whether the library is what was clicked last, so its shortcuts act.
+    pub(crate) fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.in_library(cx) && self.focus.contains_focused(window, cx)
+    }
+
+    pub(super) fn forget_hidden(&self, cx: &mut Context<Self>) {
+        if self.in_library(cx) && !self.project.read(cx).ui.selected_media.is_empty() {
+            let (shown, _) = self.shown_media(cx);
+            self.project.update(cx, |project, cx| project.forget_hidden_media(&shown, cx));
+        }
+    }
+
+    /// Ctrl+A with the library in hand, or with nothing on the timeline to
+    /// select instead. False if it is not for the library.
+    pub(crate) fn select_all(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let idle = self.in_library(cx) && self.project.read(cx).duration() <= 0.0;
+        if !idle && !self.has_keyboard(window, cx) {
+            return false;
+        }
+        let (mut shown, all) = self.shown_media(cx);
+        // The sounds of videos may be folded away.
+        shown.truncate(all);
+        window.focus(&self.focus);
+        self.project.update(cx, |project, cx| project.select_all_media(shown, cx));
+        true
+    }
+
+    /// A key of its own, with the library in hand. False if it does nothing
+    /// here.
+    pub(crate) fn key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.has_keyboard(window, cx) {
+            return false;
+        }
+        let picked = self.project.read(cx).ui.selected_media.clone();
+        match (key, picked.as_slice()) {
+            ("backspace" | "delete", [_, ..]) => self.project.update(cx, |project, cx| project.remove_media(&picked, cx)),
+            ("f2", [media]) if self.project.read(cx).ui.browser_tab == BrowserTab::Media => {
+                self.rename(*media, window, cx)
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub(super) fn press(&self, media: MediaId, event: &ClickEvent, cx: &mut Context<Self>) {
+        let (shown, _) = self.shown_media(cx);
+        let modifiers = event.modifiers();
+        let mode = SelectMode::from_modifiers(modifiers.shift, modifiers.secondary());
+        self.project.update(cx, |project, cx| project.press_media(media, mode, &shown, cx));
+    }
+
+    /// A right click: on something selected it is about all of it.
+    pub(super) fn open_media_menu(&mut self, media: MediaId, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        window.focus(&self.focus);
+        if !self.project.read(cx).ui.selected_media.contains(&media) {
+            self.project.update(cx, |project, cx| project.select_media(Some(media), cx));
+        }
+        let picked = self.project.read(cx).ui.selected_media.clone();
+        let items = if picked.len() > 1 { self.several_menu(picked, cx) } else { self.media_menu(media, cx) };
+        self.show_menu(items, event.position, cx);
+    }
+
+    /// What one can do with several media items at once.
+    fn several_menu(&self, picked: Vec<MediaId>, cx: &mut Context<Self>) -> Vec<ContextMenuItem> {
+        let project = self.project.read(cx);
+        let used = picked.iter().any(|id| project.is_media_used(*id));
+        let lost = picked.iter().all(|id| project.missing.contains(id));
+        let title = format!("{} files", picked.len());
+        let (here, end) = (picked.clone(), picked.clone());
+        vec![
+            ContextMenuItem::label(title),
+            Self::entry("Add at the playhead", cx, move |this, window, cx| {
+                this.project.update(cx, |project, cx| project.drop_all_media(&here, DropPlace::Main, project.playhead, cx));
+                leave_field(window, cx);
+            })
+            .icon(Icon::Plus)
+            .disabled(lost),
+            Self::entry("Add at the end", cx, move |this, window, cx| {
+                this.project.update(cx, |project, cx| project.append_all_media(&end, cx));
+                leave_field(window, cx);
+            })
+            .icon(Icon::ArrowRightToLine)
+            .disabled(lost),
+            ContextMenuItem::separator(),
+            Self::entry(if used { "Remove with their clips" } else { "Remove from the library" }, cx, move |this, _, cx| {
+                this.project.update(cx, |project, cx| project.remove_media(&picked, cx))
+            })
+            .icon(Icon::Trash2)
+            .shortcut("Del")
+            .variant(ContextMenuItemVariant::Destructive),
+        ]
+    }
+
     pub(super) fn import(&mut self, target: ImportTarget, cx: &mut Context<Self>) {
         self.pick("Import", Pick::Files, cx, move |this, paths, cx| {
             this.project.update(cx, |project, cx| project.import_to(paths, target, cx));
@@ -233,8 +354,10 @@ impl Browser {
         let (missing, used) = (project.missing.contains(&media), project.is_media_used(media));
         let path = asset.path.clone();
         let act = |icon: Icon, label: &str, action: fn(&mut Project, MediaId, &mut Context<Project>)| {
-            Self::entry(label.to_string(), cx, move |this, _, cx| {
-                this.project.update(cx, |project, cx| action(project, media, cx))
+            Self::entry(label.to_string(), cx, move |this, window, cx| {
+                this.project.update(cx, |project, cx| action(project, media, cx));
+                // What was added is the next thing one works on.
+                leave_field(window, cx);
             })
             .icon(icon)
         };
@@ -254,7 +377,7 @@ impl Browser {
             }
             items.push(ContextMenuItem::separator());
         }
-        items.push(Self::entry("Rename", cx, move |this, window, cx| this.rename(media, window, cx)).icon(Icon::Pencil));
+        items.push(Self::entry("Rename", cx, move |this, window, cx| this.rename(media, window, cx)).icon(Icon::Pencil).shortcut("F2"));
         let replace = if missing { "Locate file…" } else { "Replace file…" };
         items.push(Self::entry(replace, cx, move |this, _, cx| this.locate(media, cx)).icon(Icon::Replace));
         if !missing {
@@ -263,8 +386,12 @@ impl Browser {
         items.push(ContextMenuItem::separator());
         let remove = if used { "Remove with its clips" } else { "Remove from the library" };
         items.push(
-            act(Icon::Trash2, remove, |project, media, cx| project.remove_media(media, cx))
-                .variant(ContextMenuItemVariant::Destructive),
+            Self::entry(remove, cx, move |this, _, cx| {
+                this.project.update(cx, |project, cx| project.remove_media(&[media], cx))
+            })
+            .icon(Icon::Trash2)
+            .shortcut("Del")
+            .variant(ContextMenuItemVariant::Destructive),
         );
         items
     }
@@ -294,6 +421,7 @@ impl Browser {
         items.extend(Show::ALL.map(|(show, label)| {
             Self::entry(label, cx, move |this, _, cx| {
                 this.media.show = show;
+                this.forget_hidden(cx);
                 cx.notify();
             })
             .checked(show == self.media.show)
@@ -416,6 +544,9 @@ impl Browser {
             .children(lost)
             .child(
                 scrolling("media-list")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.project.update(cx, |project, cx| project.select_media(None, cx))
+                    }))
                     .child(list)
                     .when(empty, |this| this.child(hint("Nothing here goes by that name or kind.", window).text_center().p_4())),
             )
@@ -565,22 +696,19 @@ impl Browser {
         let missing = self.project.read(cx).missing.contains(&id);
         let item = self.project.read(cx).drag_media(id);
         element
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                this.project.update(cx, |project, cx| {
-                    if event.click_count() == 2 && !project.missing.contains(&id) {
-                        project.insert_media(id, cx);
-                    }
-                    project.select_media(Some(id), cx);
-                })
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                // Not also a click on the empty space around it.
+                cx.stop_propagation();
+                this.press(id, event, cx);
+                if event.click_count() == 2 && !event.modifiers().modified() && !missing {
+                    this.project.update(cx, |project, cx| project.insert_media(id, cx));
+                    // Delete takes the clip away, not the file.
+                    leave_field(window, cx);
+                }
             }))
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.project.update(cx, |project, cx| project.select_media(Some(id), cx));
-                    let items = this.media_menu(id, cx);
-                    this.show_menu(items, event.position, cx);
-                }),
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| this.open_media_menu(id, event, window, cx)),
             )
             .when(!missing, |this| this.on_drag(item, drag_preview))
     }
@@ -590,14 +718,17 @@ impl Browser {
         Button::icon(("add", media), Icon::Plus, "Add at the playhead")
             .size(ButtonSize::IconXSmall)
             .variant(ButtonVariant::Default)
-            .on_click(move |_, _, cx| project.update(cx, |project, cx| project.insert_media(media, cx)))
+            .on_click(move |_, window, cx| {
+                project.update(cx, |project, cx| project.insert_media(media, cx));
+                leave_field(window, cx);
+            })
     }
 
     fn media_tile(&self, asset: &MediaAsset, height: f32, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let id = asset.id;
         let project = self.project.read(cx);
         let missing = project.missing.contains(&id);
-        let (used, selected) = (project.is_media_used(id), project.ui.selected_media == Some(id));
+        let (used, selected) = (project.is_media_used(id), project.ui.selected_media.contains(&id));
         let mut overlay = Vec::new();
         if asset.info.video.is_some() && !asset.info.still && !missing {
             overlay.push(self.scrubbing(id, cx).into_any_element());
@@ -635,8 +766,9 @@ impl Browser {
             );
         } else {
             let project = self.project.clone();
-            overlay.push(tile_action(("add", id), Icon::Plus, "Add at the playhead", move |_, cx| {
-                project.update(cx, |project, cx| project.insert_media(id, cx))
+            overlay.push(tile_action(("add", id), Icon::Plus, "Add at the playhead", move |window, cx| {
+                project.update(cx, |project, cx| project.insert_media(id, cx));
+                leave_field(window, cx);
             }));
         }
         if let Some(field) = self.rename_field(id, window) {
@@ -653,7 +785,7 @@ impl Browser {
         let colors = theme.colors;
         let project = self.project.read(cx);
         let missing = project.missing.contains(&id);
-        let (used, selected) = (project.is_media_used(id), project.ui.selected_media == Some(id));
+        let (used, selected) = (project.is_media_used(id), project.ui.selected_media.contains(&id));
         let name = match self.rename_field(id, window) {
             Some(field) => field,
             None => one_line(asset.name.clone()),

@@ -114,7 +114,7 @@ impl Timeline {
             .is_some_and(|(start, end)| start < project.playhead && project.playhead < end);
         let (reversed, detachable) = (video.is_reversed(id), video.can_detach_audio(id));
         let beats = project.beats_shown(id).is_some();
-        let picked = project.ui.selected_media.filter(|picked| Some(*picked) != media);
+        let picked = project.ui.selected_media.last().copied().filter(|picked| Some(*picked) != media);
         let picked = picked.and_then(|picked| Some((picked, video.asset(picked)?.name.clone())));
 
         let mut items = vec![

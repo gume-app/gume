@@ -70,6 +70,34 @@ impl Project {
         clip
     }
 
+    /// `drop_media` for several, one after the other.
+    pub(crate) fn drop_all_media(&mut self, media: &[MediaId], place: DropPlace, time: f64, cx: &mut Context<Self>) {
+        let there = |project: &Self| {
+            project.video.placed().count() + project.video.lanes().iter().map(|lane| lane.clips.len()).sum::<usize>()
+        };
+        let before = there(self);
+        self.checkpoint();
+        self.clear_selection(cx);
+        self.place_all(media, ImportTarget::At(place, time));
+        self.edited(cx);
+        if there(self) == before {
+            self.say(LOCKED, cx);
+        }
+    }
+
+    /// Adds several at the end of the main track; sounds at the playhead.
+    pub(crate) fn append_all_media(&mut self, media: &[MediaId], cx: &mut Context<Self>) {
+        self.edit(cx, |project| project.place_all(media, ImportTarget::Main));
+    }
+
+    fn place_all(&mut self, media: &[MediaId], mut target: ImportTarget) {
+        for id in media {
+            if !self.missing.contains(id) {
+                self.place_import(*id, &mut target);
+            }
+        }
+    }
+
     fn place_media(&mut self, media: MediaId, place: DropPlace, time: f64) -> Option<ClipId> {
         let info = &self.video.asset(media)?.info;
         let (picture, sound) = (info.video.is_some(), info.has_audio);
@@ -464,6 +492,17 @@ mod tests {
 
     fn sound() -> media::MediaInfo {
         media::MediaInfo { video: None, ..info() }
+    }
+
+    #[test]
+    fn several_media_go_one_after_the_other() {
+        let mut project = with_clip("a.mp4");
+        let ids = ["b.mp4", "c.mp4", "d.mp4"].map(|path| project.video.add_media(path.into(), info()));
+        project.missing.push(ids[1]);
+        project.place_all(&ids, ImportTarget::At(DropPlace::Main, 0.0));
+        let main: Vec<_> = project.video.placed().map(|placed| placed.clip.media).collect();
+        assert_eq!(main[..2], [ids[0], ids[2]]);
+        assert_eq!(main.len(), 3);
     }
 
     #[test]

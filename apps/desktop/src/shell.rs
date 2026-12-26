@@ -70,7 +70,7 @@ pub(crate) fn end_like_a_mac_app(cx: &mut App) {
 }
 
 /// The keyboard shortcuts, as listed by the ? button.
-fn shortcuts() -> [(&'static str, Vec<(String, &'static str)>); 4] {
+fn shortcuts() -> [(&'static str, Vec<(String, &'static str)>); 5] {
     let with = |key: &str| with_command(key).to_string();
     let plain = |key: &str| key.to_string();
     let undo = if cfg!(target_os = "macos") { "Undo" } else { "Undo (Ctrl+Y: redo)" };
@@ -117,6 +117,15 @@ fn shortcuts() -> [(&'static str, Vec<(String, &'static str)>); 4] {
             ],
         ),
         (
+            "Media library, once clicked",
+            vec![
+                (with("A"), "Select everything"),
+                (format!("Shift, {}", with("Click")), "Select several"),
+                (plain("Delete"), "Remove from the library"),
+                (plain("F2"), "Rename"),
+            ],
+        ),
+        (
             "Project",
             vec![
                 (with("Z"), undo),
@@ -141,6 +150,8 @@ pub(crate) struct Shell {
     workspace: Entity<ResizablePanelGroup>,
     /// Also in the workspace; alone in full screen.
     preview: Entity<Preview>,
+    /// Also in the workspace; it has shortcuts of its own.
+    browser: Entity<Browser>,
     /// The project menu, behind the logo, is open.
     menu_open: bool,
     /// The start screen: new, open, recent projects.
@@ -296,7 +307,7 @@ impl Shell {
                 .initial_fraction(0.68)
         });
         let top = cx.new(|_| {
-            ResizablePanelGroup::new(Orientation::Horizontal, browser, right)
+            ResizablePanelGroup::new(Orientation::Horizontal, browser.clone(), right)
                 .minimum_fraction(0.2)
                 .initial_fraction(0.27)
         });
@@ -312,6 +323,7 @@ impl Shell {
         Self {
             workspace,
             preview,
+            browser,
             home_open: !started_with_files,
             generation: project.read(cx).generation(),
             project,
@@ -483,7 +495,7 @@ impl Shell {
                 .child(div().pb_1().text_sm().font_weight(FontWeight::SEMIBOLD).child(title))
                 .children(rows.into_iter().map(row))
         };
-        let [playback, editing, timeline, project] = shortcuts().map(group);
+        let [playback, editing, timeline, library, project] = shortcuts().map(group);
         let column = || div().flex().flex_col().flex_1().gap_4();
         let shell = cx.entity();
         dialog(
@@ -494,7 +506,7 @@ impl Shell {
             div()
                 .flex()
                 .gap_8()
-                .child(column().child(playback).child(project))
+                .child(column().child(playback).child(library).child(project))
                 .child(column().child(editing).child(timeline)),
             window,
             move |_, cx| {
@@ -908,6 +920,7 @@ impl Shell {
                 project.set_tool(PreviewTool::Move, cx);
             } else {
                 project.clear_selection(cx);
+                project.select_media(None, cx);
             }
         });
     }
@@ -969,6 +982,9 @@ impl Shell {
         let once = !matches!(key, "left" | "right" | "up" | "down" | "=" | "+" | "-");
         if once && event.is_held {
             return;
+        }
+        if !command && !alt && self.browser.update(cx, |browser, cx| browser.key(key, window, cx)) {
+            return cx.stop_propagation();
         }
         let handled = self.project.update(cx, |project, cx| {
             match (key, command, shift, alt) {
@@ -1059,8 +1075,13 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &SaveProjectAs, window, cx| {
                 this.after_typing(window, cx, |this, _, cx| this.with_project(cx, |project, cx| project.save_as(cx)))
             }))
-            .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
-                this.edit(cx, |project, cx| project.select_all(cx))
+            .on_action(cx.listener(|this, _: &SelectAll, window, cx| {
+                let library = this.is_editing(cx)
+                    && !is_typing(window)
+                    && this.browser.update(cx, |browser, cx| browser.select_all(window, cx));
+                if !library {
+                    this.edit(cx, |project, cx| project.select_all(cx))
+                }
             }))
             .on_action(cx.listener(|this, _: &Undo, _, cx| {
                 this.edit(cx, |project, cx| project.undo(cx))

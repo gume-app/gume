@@ -17,6 +17,7 @@ The release workflow builds a macOS `.dmg` (drag Gume onto Applications) and a W
 The timeline works like CapCut's:
 
 - **Media → Import media** adds videos or audio to the library and the end of the main video track (files passed on the command line open too).
+- **Media library**: click it and it has the keyboard, until something else is clicked. Shift-click and Cmd/Ctrl-click select several, Cmd/Ctrl-A everything shown, Delete takes them out along with their clips, F2 renames one. Dragging one of several takes them all.
 - **Tracks**: besides the main track, any number of **overlay** tracks (videos laid over the main one, with size and corner position in the inspector) and **audio** tracks (music, narration). *♪ Add music / audio* and sound-only imports land on an audio track at the playhead; *+ Overlay* / *+ Audio* on a media item put it there too. A clip that would overlap opens a new track. Each clip has a volume (0–200%), each extra track a mute button, and everything is mixed in playback, export and auto captions.
 - **Format** (under the preview): Original, 16:9, 9:16, 1:1, 4:5 or 4:3. Each main-track clip can **Fit** (bars) or **Fill** (cropped) the frame, in the inspector.
 - **Snap** (🧲 in the timeline toolbar, on by default): while dragging, clips, captions, texts, trims and the playhead stick to the start, the playhead and other items' edges; a yellow line shows where.

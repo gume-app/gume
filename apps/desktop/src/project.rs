@@ -782,13 +782,16 @@ impl Project {
                 }
                 let mut target = target;
                 let mut imported = 0;
+                let mut picked = Vec::new();
                 let mut failed = Vec::new();
                 for (path, info) in results {
                     match info {
                         Ok(info) => {
                             let (id, new) = project.library_item(path.clone(), info);
                             project.place_import(id, &mut target);
-                            project.ui.selected_media = Some(id);
+                            if !picked.contains(&id) {
+                                picked.push(id);
+                            }
                             if new {
                                 project.load_previews(id, path, cx);
                             }
@@ -799,6 +802,9 @@ impl Project {
                             path.file_name().unwrap_or_default().to_string_lossy()
                         )),
                     }
+                }
+                if !picked.is_empty() {
+                    project.ui.pick_media(picked);
                 }
                 project.status = Some(if failed.is_empty() {
                     format!("Imported {}", counted(imported, "file")).into()
