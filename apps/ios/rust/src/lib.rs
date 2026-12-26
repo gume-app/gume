@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use editor::mixer::TrackAudio;
 use editor::paths::Access;
+use editor::render::Settle;
 use serde_json::json;
 
 // Neither knows of Java, so both apps share them.
@@ -179,11 +180,35 @@ pub unsafe extern "C" fn gume_render_frame(
     max_width: u32,
     max_height: u32,
     playing: bool,
+    soon: bool,
 ) -> GumeBytes {
     // SAFETY: as above.
     let bridge = unsafe { bridge(edit) };
-    let frame = guarded(None, || Some(bridge.render_frame(time, max_width.max(2), max_height.max(2), playing)));
+    let (width, height) = (max_width.max(2), max_height.max(2));
+    let frame = guarded(None, || {
+        Some(if soon {
+            bridge.render_soon(time, width, height, playing)
+        } else {
+            bridge.render_frame(time, width, height, playing)
+        })
+    });
     frame.map_or(GumeBytes::NONE, |frame| GumeBytes::picture(&[], frame))
+}
+
+/// 0 when there is nothing left to do, 1 when there is, 2 when the last
+/// picture is to be drawn again.
+///
+/// # Safety
+/// `edit` came from `gume_create`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gume_settle_frame(edit: *const c_void) -> i32 {
+    // SAFETY: as above.
+    let bridge = unsafe { bridge(edit) };
+    guarded(0, || match bridge.settle() {
+        Settle::Done => 0,
+        Settle::More => 1,
+        Settle::Redraw => 2,
+    })
 }
 
 /// # Safety
@@ -380,11 +405,14 @@ mod tests {
             let edit = gume_create();
             assert!(text(gume_command(edit, c"{\"op\":\"catalog\"}".as_ptr())).contains("TealOrange"));
             assert!(text(gume_command(edit, c"nonsense".as_ptr())).contains("\"error\""));
-            let frame = gume_render_frame(edit, 0.0, 64, 64, false);
-            let bytes = slice(frame.data, frame.length);
-            let side = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
-            assert_eq!(bytes.len(), 8 + side(0) * side(4) * 4);
-            gume_free(frame);
+            for soon in [false, true] {
+                let frame = gume_render_frame(edit, 0.0, 64, 64, false, soon);
+                let bytes = slice(frame.data, frame.length);
+                let side = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+                assert_eq!(bytes.len(), 8 + side(0) * side(4) * 4);
+                gume_free(frame);
+            }
+            assert_eq!(gume_settle_frame(edit), 0);
             assert!(gume_filmstrip_start(edit, 1, 40, std::ptr::null_mut()).is_null());
             let audio = gume_audio_start(edit, 0.0, 48_000);
             assert!(gume_audio_next(audio).data.is_null());

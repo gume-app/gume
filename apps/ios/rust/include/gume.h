@@ -18,8 +18,13 @@ void gume_init(const char *data_dir, const char *version);
 void *gume_create(void);
 void gume_destroy(void *edit);
 GumeBytes gume_command(const void *edit, const char *command);
-/// Width and height (little-endian u32s), then RGBA.
-GumeBytes gume_render_frame(const void *edit, double time, uint32_t max_width, uint32_t max_height, bool playing);
+/// Width and height (little-endian u32s), then RGBA. With `soon` a finger that
+/// goes back gets the nearest picture there is, until gume_settle_frame says.
+GumeBytes gume_render_frame(const void *edit, double time, uint32_t max_width, uint32_t max_height, bool playing,
+                            bool soon);
+/// A few milliseconds of work on what may be asked for next: 0 when there is
+/// none left, 1 when there is, 2 when the last picture is to be drawn again.
+int32_t gume_settle_frame(const void *edit);
 GumeBytes gume_thumbnail(const void *edit, uint64_t media, uint32_t width, uint32_t height);
 GumeBytes gume_sample(const char *list, const char *value, const uint8_t *from, size_t from_length, const uint8_t *to,
                       size_t to_length);

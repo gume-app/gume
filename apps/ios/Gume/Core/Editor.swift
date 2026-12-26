@@ -74,6 +74,7 @@ final class Editor: ObservableObject {
         for job in ["export", "captions", "model", "cutout_model"] where jobs[job].isThere { cancel(job) }
         await save()
         isClosed = true
+        _ = asked.next()
     }
 
     private var isClosed = false
@@ -193,7 +194,20 @@ final class Editor: ObservableObject {
     }
 
     /// While a finger moves pictures are smaller, and come quicker.
-    var isMoving = false { didSet { if oldValue, !isMoving { refresh() } } }
+    var isMoving = false {
+        didSet {
+            guard oldValue != isMoving else { return }
+            if isMoving {
+                moved = (playhead, CACurrentMediaTime(), 0, 0)
+            } else {
+                measureMove()
+                refresh()
+            }
+        }
+    }
+
+    /// Where a drag was and when, pictures drawn since, and the longest one took.
+    private var moved = (from: 0.0, at: 0.0, count: 0, slowest: 0.0)
 
     private let clock = Clock()
     private var sound: SoundPlayer?
@@ -219,9 +233,21 @@ final class Editor: ObservableObject {
     /// With GUME_MEASURE set, how smoothly it played, for the tests.
     private func measure() {
         guard ProcessInfo.processInfo.environment["GUME_MEASURE"] != nil else { return }
-        let line = String(
+        note(String(
             format: "played %.2f s, drew %d pictures of %.0f, slowest %.0f ms\n", playhead - shown.from, shown.count,
-            (playhead - shown.from) * timeline.frameRate, shown.slowest * 1000)
+            (playhead - shown.from) * timeline.frameRate, shown.slowest * 1000))
+    }
+
+    /// The same for a drag, which goes on when the finger is lifted fast.
+    private func measureMove() {
+        guard ProcessInfo.processInfo.environment["GUME_MEASURE"] != nil, moved.count > 0 else { return }
+        let took = CACurrentMediaTime() - moved.at
+        note(String(
+            format: "moved %.2f s in %.2f s, drew %d pictures, %.0f a second, slowest %.0f ms\n", playhead - moved.from,
+            took, moved.count, Double(moved.count) / took, moved.slowest * 1000))
+    }
+
+    private func note(_ line: String) {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("playback.txt")
         let before = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
         try? (before + line).write(to: file, atomically: true, encoding: .utf8)
@@ -257,6 +283,8 @@ final class Editor: ObservableObject {
     var shownSide = 1080
     private var isDrawing = false
     private var isStale = false
+    /// Up with every picture asked for: whoever gets ready for the next one stops.
+    private let asked = Count()
 
     /// Draws the newest moment; those there was no time for are skipped.
     func refresh() {
@@ -265,11 +293,12 @@ final class Editor: ObservableObject {
         isDrawing = true
         isStale = false
         let side = min(isPlaying ? 720 : isMoving ? 480 : 1080, max(shownSide, 240))
-        let (time, isQuick) = (playhead, isPlaying || isMoving)
+        let (time, isQuick, plays) = (playhead, isPlaying || isMoving, isPlaying && !isMoving)
         let needsBoxes = !isQuick || wantsBoxes
-        frames.async { [engine] in
+        let order = asked.next()
+        frames.async { [engine, asked] in
             let start = CACurrentMediaTime()
-            let image = engine.frame(at: time, width: side, height: side, playing: isQuick)
+            let image = engine.frame(at: time, width: side, height: side, playing: plays, soon: true)
             let took = CACurrentMediaTime() - start
             let boxes = !needsBoxes ? nil : engine.command("boxes", ["at": time])
             Task { @MainActor in
@@ -278,8 +307,13 @@ final class Editor: ObservableObject {
                 self.isDrawing = false
                 self.shown.count += 1
                 self.shown.slowest = max(self.shown.slowest, took)
+                if self.isMoving {
+                    self.moved.count += 1
+                    self.moved.slowest = max(self.moved.slowest, took)
+                }
                 if self.isStale { self.refresh() }
             }
+            if engine.settle(until: { asked.now != order }) { Task { @MainActor in self.refresh() } }
         }
     }
 
@@ -547,6 +581,15 @@ final class Editor: ObservableObject {
             await run("voice_over", ["path": path, "at": at, "lead": lead])
         }
     }
+}
+
+/// A number that any thread may read.
+private final class Count: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+
+    var now: Int { lock.withLock { value } }
+    func next() -> Int { lock.withLock { value += 1; return value } }
 }
 
 /// Tells the time that passed, once for every frame of the screen.

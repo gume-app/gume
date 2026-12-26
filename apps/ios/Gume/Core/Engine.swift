@@ -24,8 +24,23 @@ final class Engine: @unchecked Sendable {
         return JSON(parsing: take(gume_command(edit, text)))
     }
 
-    func frame(at time: Double, width: Int, height: Int, playing: Bool) -> CGImage? {
-        picture(take(gume_render_frame(edit, time, UInt32(width), UInt32(height), playing)), isOpaque: true)
+    /// With `soon` a finger that goes back doesn't wait for the very picture,
+    /// but gets the nearest there is: `settle` tells when to ask again.
+    func frame(at time: Double, width: Int, height: Int, playing: Bool, soon: Bool = false) -> CGImage? {
+        picture(take(gume_render_frame(edit, time, UInt32(width), UInt32(height), playing, soon)), isOpaque: true)
+    }
+
+    /// Gets ready for the next moment until one `isWanted`. True when there is
+    /// a better picture of the last one.
+    func settle(until isWanted: () -> Bool) -> Bool {
+        while !isWanted() {
+            switch gume_settle_frame(edit) {
+            case 0: return false
+            case 2: return true
+            default: break
+            }
+        }
+        return false
     }
 
     /// As the engine gave it, for `sample`.
