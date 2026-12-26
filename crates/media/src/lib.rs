@@ -13,6 +13,7 @@ use ffmpeg_next as ffmpeg;
 mod audio;
 mod encode;
 mod gif;
+mod scale;
 mod still;
 mod video;
 

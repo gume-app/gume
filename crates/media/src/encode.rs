@@ -4,10 +4,10 @@ use ffmpeg::ChannelLayout;
 use ffmpeg::format::Pixel;
 use ffmpeg::format::Sample;
 use ffmpeg::format::sample::Type as SampleType;
-use ffmpeg::software::scaling::{self, Flags};
 use ffmpeg::{Rational, codec, encoder, format};
 use ffmpeg_next as ffmpeg;
 
+use crate::scale::Scaler;
 use crate::{Error, init};
 
 /// Video encoders to try, best first. The platform ones are H.264 from the
@@ -205,7 +205,7 @@ struct VideoStream {
     encoder: VideoEncoder,
     index: usize,
     time_base: Rational,
-    scaler: scaling::Context,
+    scaler: Scaler,
     frame_index: i64,
     encoder_name: &'static str,
 }
@@ -240,15 +240,7 @@ impl VideoStream {
             // SAFETY: the stream's own parameters, set just above.
             unsafe { (*(*stream.as_mut_ptr()).codecpar).codec_tag = u32::from_le_bytes(*b"hvc1") };
         }
-        let scaler = scaling::Context::get(
-            Pixel::BGRA,
-            width,
-            height,
-            opened.pixel,
-            width,
-            height,
-            Flags::BILINEAR,
-        )?;
+        let scaler = Scaler::new((Pixel::BGRA, width, height), (opened.pixel, width, height))?;
         Ok(Self {
             encoder: opened.encoder,
             index: stream.index(),
@@ -360,8 +352,7 @@ impl Encoder {
         for y in 0..height as usize {
             data[y * stride..y * stride + row].copy_from_slice(&bgra[y * row..(y + 1) * row]);
         }
-        let mut frame = ffmpeg::frame::Video::empty();
-        video.scaler.run(&source, &mut frame)?;
+        let mut frame = video.scaler.run(&source)?;
         let index = video.frame_index;
         frame.set_pts(Some(index));
         video.frame_index += 1;
@@ -447,6 +438,9 @@ impl Encoder {
         let mut packet = ffmpeg::Packet::empty();
         while encoder.receive_packet(&mut packet).is_ok() {
             packet.set_stream(*index);
+            // Without it the last picture lasts no time, and players count
+            // more of them a second than there are.
+            packet.set_duration(1);
             packet.rescale_ts(encoder.time_base(), *time_base);
             packet.write_interleaved(&mut self.output)?;
         }

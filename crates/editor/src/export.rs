@@ -1188,6 +1188,25 @@ mod tests {
         assert_eq!(output.span(3.0), (0.0, 3.0));
     }
 
+    /// Sixty pictures a second, whatever the video has: what moves by itself
+    /// has as many.
+    #[test]
+    fn sixty_frames_a_second_reach_the_file() {
+        let info = media::probe(&fixture()).unwrap();
+        let mut video = VideoTrack::default();
+        let id = video.add_media(fixture(), info);
+        video.append(id);
+        let path = std::env::temp_dir().join(format!("gume-sixty-{}.mp4", std::process::id()));
+        let options = ExportOptions { frame_rate: Some(60), resolution: Resolution::Source, ..ExportOptions::default() };
+        let job = ExportJob { video, captions: CaptionTrack::default(), texts: CaptionTrack::default(), duration: 1.0, options };
+        write_video(&job, &OutputOptions::default(), &path, &|_, _| Ok(())).unwrap();
+        let written = media::probe(&path);
+        let _ = std::fs::remove_file(&path);
+        let written = written.unwrap();
+        assert!((written.video.unwrap().frame_rate - 60.0).abs() < 0.1);
+        assert!((written.duration - 1.0).abs() < 0.1, "{}", written.duration);
+    }
+
     #[test]
     fn export_size_follows_format_and_resolution() {
         use crate::video_track::Aspect;

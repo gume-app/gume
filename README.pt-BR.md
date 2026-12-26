@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/gume-app/gume/releases"><strong>Baixar</strong></a> ·
   <a href="https://github.com/gume-app/gume/issues">Relatar um problema</a> ·
+  <a href="https://gume-app.github.io/gume/apoiar.html">Apoiar o Gume</a> ·
   <a href="README.md">English</a>
 </p>
 
