@@ -10,7 +10,7 @@ use super::{Browser, PADDING, field_box, heading, hint, scrolling, short_time};
 use crate::assets::Icon;
 use crate::audio::AudioPlayer;
 use crate::components::{
-    Button, ButtonSize, ButtonVariant, Section, Select, SelectOption, empty_state, icon_view, level_meter, one_line,
+    Button, ButtonSize, ButtonVariant, Section, Select, SelectOption, empty_state, icon_view, leave_field, level_meter, one_line,
     switch_row,
 };
 use crate::drag::drag_preview;
@@ -33,6 +33,16 @@ pub(super) struct SoundView {
     /// Counts what was listened to, so an older one's timer stops.
     turn: u64,
     asked_microphones: bool,
+}
+
+/// The media with sound that go by that name, newest first: videos, and
+/// sounds alone.
+pub(super) fn heard<'a>(media: &'a [MediaAsset], query: &str) -> (Vec<&'a MediaAsset>, Vec<&'a MediaAsset>) {
+    let query = query.trim().to_lowercase();
+    let named = media.iter().rev().filter(|asset| {
+        asset.info.has_audio && !asset.info.still && asset.name.to_lowercase().contains(&query)
+    });
+    named.partition(|asset| asset.info.video.is_some())
 }
 
 impl Browser {
@@ -113,13 +123,10 @@ impl Browser {
             // Not while the panel is being drawn.
             cx.defer(move |cx| project.update(cx, |project, cx| project.find_microphones(cx)));
         }
-        let query = self.search.read(cx).content().trim().to_lowercase();
+        let query = self.search.read(cx).content().to_string();
         let media: Vec<MediaAsset> = self.project.read(cx).video.media().to_vec();
         let any = media.iter().any(|asset| asset.info.has_audio);
-        let named = media.into_iter().rev().filter(|asset| {
-            asset.info.has_audio && !asset.info.still && asset.name.to_lowercase().contains(&query)
-        });
-        let (videos, sounds): (Vec<_>, Vec<_>) = named.partition(|asset| asset.info.video.is_some());
+        let (videos, sounds) = heard(&media, &query);
         let row = |this: &Self, asset: &MediaAsset, cx: &mut Context<Self>| this.sound_row(asset, window, cx);
         let nothing = sounds.is_empty() && videos.is_empty();
         let sounds: Vec<_> = sounds.iter().map(|asset| row(self, asset, cx)).collect();
@@ -149,6 +156,9 @@ impl Browser {
             )
             .child(
                 scrolling("sounds")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.project.update(cx, |project, cx| project.select_media(None, cx))
+                    }))
                     .child(self.voice_card(window, cx))
                     .when(!any, |this| {
                         this.child(empty_state(
@@ -182,7 +192,7 @@ impl Browser {
         let id = asset.id;
         let project = self.project.read(cx);
         let missing = project.missing.contains(&id);
-        let selected = project.ui.selected_media == Some(id);
+        let selected = project.ui.selected_media.contains(&id);
         let peaks = project.waveforms.get(&id).cloned();
         let item = project.drag_media(id);
         let listening = self.sounds.listening.as_ref().filter(|listening| listening.media == id);
@@ -251,27 +261,24 @@ impl Browser {
                         Button::icon(("add-sound", id), Icon::Plus, "Add the sound at the playhead")
                             .size(ButtonSize::IconXSmall)
                             .variant(ButtonVariant::Default)
-                            .on_click(move |_, _, cx| {
-                                add.update(cx, |project, cx| project.add_to_lane(LaneKind::Audio, id, cx))
+                            .on_click(move |_, window, cx| {
+                                add.update(cx, |project, cx| project.add_to_lane(LaneKind::Audio, id, cx));
+                                leave_field(window, cx);
                             }),
                     )
                     .into_any_element()
             })
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                this.project.update(cx, |project, cx| {
-                    if event.click_count() == 2 && !missing {
-                        project.add_to_lane(LaneKind::Audio, id, cx);
-                    }
-                    project.select_media(Some(id), cx);
-                })
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.press(id, event, cx);
+                if event.click_count() == 2 && !event.modifiers().modified() && !missing {
+                    this.project.update(cx, |project, cx| project.add_to_lane(LaneKind::Audio, id, cx));
+                    leave_field(window, cx);
+                }
             }))
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    let items = this.media_menu(id, cx);
-                    this.show_menu(items, event.position, cx);
-                }),
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| this.open_media_menu(id, event, window, cx)),
             )
             .when(!missing, |this| this.on_drag(item, drag_preview))
             .into_any_element()

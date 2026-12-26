@@ -152,10 +152,32 @@ impl Project {
         });
     }
 
-    /// Takes media out of the library along with its clips. The file stays
-    /// where it is.
-    pub(crate) fn remove_media(&mut self, media: MediaId, cx: &mut Context<Self>) {
-        self.edit(cx, |project| project.drop_media_items(&[media]));
+    /// Takes media out of the library along with their clips. The files stay
+    /// where they are.
+    pub(crate) fn remove_media(&mut self, media: &[MediaId], cx: &mut Context<Self>) {
+        if media.is_empty() {
+            return;
+        }
+        let clips = self.clips_of(media).len();
+        self.edit(cx, |project| project.drop_media_items(media));
+        let kept = media.iter().filter(|id| self.video.asset(**id).is_some()).count();
+        let (gone, clips) = (counted(media.len() - kept, "file"), clips - self.clips_of(media).len());
+        let undo = crate::shell::with_command("Z");
+        self.say(
+            match (kept, clips) {
+                (0, 0) => format!("Removed {gone} from the library"),
+                (0, _) => format!("Removed {gone} and {} from the timeline. {undo} brings them back", counted(clips, "clip")),
+                _ => format!("Removed {gone}. {} still in use on a locked track", counted(kept, "file")),
+            },
+            cx,
+        );
+    }
+
+    /// The clips that show or play any of `media`.
+    fn clips_of(&self, media: &[MediaId]) -> Vec<ClipId> {
+        let lanes = self.video.lanes().iter().flat_map(|lane| lane.clips.iter().map(|clip| (clip.id, clip.media)));
+        let clips = self.video.placed().map(|placed| (placed.clip.id, placed.clip.media)).chain(lanes);
+        clips.filter(|(_, used)| media.contains(used)).map(|(id, _)| id).collect()
     }
 
     /// Takes what no clip uses out of the library.
@@ -175,9 +197,7 @@ impl Project {
 
     fn drop_media_items(&mut self, media: &[MediaId]) {
         let selected = self.video.selection().to_vec();
-        let lanes = self.video.lanes().iter().flat_map(|lane| lane.clips.iter().map(|clip| (clip.id, clip.media)));
-        let clips = self.video.placed().map(|placed| (placed.clip.id, placed.clip.media)).chain(lanes);
-        let gone: Vec<ClipId> = clips.filter(|(_, used)| media.contains(used)).map(|(id, _)| id).collect();
+        let gone = self.clips_of(media);
         self.video.select(None);
         for clip in &gone {
             self.video.toggle_selected(*clip);
@@ -190,9 +210,8 @@ impl Project {
         for clip in selected.iter().filter(|clip| !gone.contains(clip)) {
             self.video.toggle_selected(*clip);
         }
-        if self.ui.selected_media.is_some_and(|id| self.video.asset(id).is_none()) {
-            self.ui.selected_media = None;
-        }
+        let video = &self.video;
+        self.ui.selected_media.retain(|id| video.asset(*id).is_some());
     }
 
     /// Edits the media list the way the project file holds it: the engine
@@ -243,6 +262,19 @@ mod tests {
         project.video.set_locked(crate::video_track::TrackId::Main, false);
         project.drop_media_items(&[used]);
         assert_eq!((project.video.media().len(), project.video.placed().count()), (0, 0));
+    }
+
+    #[test]
+    fn several_media_go_and_leave_the_selection() {
+        let mut project = with_clip("a.mp4");
+        let used = project.video.media()[0].id;
+        let [b, c] = ["b.mp4", "c.mp4"].map(|path| project.video.add_media(path.into(), info()));
+        project.ui.pick_media(vec![c, used, b]);
+        assert_eq!(project.clips_of(&[used, b]).len(), 1);
+        project.drop_media_items(&[used, b]);
+        assert_eq!(project.video.media().iter().map(|asset| asset.id).collect::<Vec<_>>(), [c]);
+        assert_eq!(project.ui.selected_media, [c]);
+        assert_eq!(project.video.placed().count(), 0);
     }
 
     #[test]

@@ -4,6 +4,11 @@ Gume desktop app, built with GPUI (100% Rust), decoding with FFmpeg.
 its first start brings over your recent projects, unsaved work and speech models. On Windows and Linux it takes the place
 of OpenCut; on a Mac, drag OpenCut to the Trash when you are happy with Gume.
 
+**New in 0.13.5**
+- **Shortcuts in the media library**: click it, then Ctrl+A (⌘A on a Mac) selects everything there, Ctrl or Shift and a click
+  select several, Delete removes them and F2 renames one. Drag several to the timeline and they go in one after the other.
+  Removing a file that is in use takes its clips away too; Ctrl+Z brings it all back.
+
 **New in 0.13.4**
 - **Dragging back is far smoother**, on computers and phones: Gume gets the pictures before the playhead ready, and shows
   the nearest one until the very one is there.

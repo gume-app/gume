@@ -120,6 +120,8 @@ pub(crate) struct ContextMenu {
     position: Option<Point<Pixels>>,
     /// Has the keyboard while open, for Escape.
     focus: Option<FocusHandle>,
+    /// Who gets the keyboard back; the window, unless said otherwise.
+    home: Option<FocusHandle>,
 }
 
 impl ContextMenu {
@@ -128,7 +130,14 @@ impl ContextMenu {
             items: items.into_iter().collect(),
             position: None,
             focus: None,
+            home: None,
         }
+    }
+
+    /// Gives the keyboard to `home` when it closes.
+    pub(crate) fn back_to(mut self, home: FocusHandle) -> Self {
+        self.home = Some(home);
+        self
     }
 
     /// Opens with these entries at a place in the window, for menus made for
@@ -152,7 +161,10 @@ impl ContextMenu {
     fn close(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
         self.position = None;
         if self.focus.take().is_some_and(|focus| focus.is_focused(window)) {
-            leave_field(window, cx);
+            match &self.home {
+                Some(home) => window.focus(home),
+                None => leave_field(window, cx),
+            }
         }
         cx.notify();
     }
