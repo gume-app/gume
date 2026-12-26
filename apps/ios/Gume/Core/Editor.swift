@@ -22,6 +22,8 @@ final class Editor: ObservableObject {
     /// For a short notice; already translated.
     @Published var message: String?
     @Published var exported: Exported?
+    /// Exported, and on its way to Photos, which may be asking the person first.
+    @Published private(set) var isSaving = false
 
     enum Exported { case saved(URL), notSaved(URL, isAllowed: Bool), failed(String) }
 
@@ -454,6 +456,8 @@ final class Editor: ObservableObject {
         }
         let export = now["export"]
         guard export["done"].isOn else { return }
+        // Before the job goes, so the panel never offers to export meanwhile.
+        if let path = export["path"].string, export["error"].string == nil { isSaving = Self.isForPhotos(path) }
         await clear("export")
         guard export["error"].string == nil, let path = export["path"].string else {
             if let why = Self.why(export) { exported = .failed(why) }
@@ -487,9 +491,13 @@ final class Editor: ObservableObject {
 
     func estimate(_ options: [String: Any]) async -> JSON { await perform("estimate", options) }
 
+    private static func isForPhotos(_ path: String) -> Bool { !path.hasSuffix(".m4a") && !path.hasSuffix(".wav") }
+
     /// Sounds can't go to Photos: they are shared from the panel instead.
     func publish(_ file: URL) async {
-        if ["m4a", "wav"].contains(file.pathExtension) { return exported = .saved(file) }
+        guard Self.isForPhotos(file.path) else { return exported = .saved(file) }
+        isSaving = true
+        defer { isSaving = false }
         switch await Files.saveToPhotos(file) {
         case .done: exported = .saved(file)
         case .notAllowed: exported = .notSaved(file, isAllowed: false)

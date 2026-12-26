@@ -163,6 +163,13 @@ struct ExportPanel: View {
                     isStopping = false
                 }
                 Hint("Keep Gume open: iOS pauses apps you leave.")
+            } else if editor.isSaving {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Saving to Photos…").font(.headline)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("export-saving")
             } else if let exported = editor.exported {
                 result(exported)
             } else {
