@@ -441,6 +441,13 @@ impl Decoders {
     }
 
     #[cfg(test)]
+    pub(crate) fn let_it_finish(&self) {
+        if let Some(ahead) = &self.ahead {
+            ahead.let_it_finish();
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn pulse(&self) -> Option<std::sync::Weak<std::sync::atomic::AtomicBool>> {
         self.ahead.as_ref().map(Ahead::pulse)
     }

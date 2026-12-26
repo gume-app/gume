@@ -533,6 +533,17 @@ impl Ahead {
         self.took.iter().filter_map(Took::get).fold(0.0, f64::max)
     }
 
+    /// Waits until as many are done as there is room for.
+    #[cfg(test)]
+    pub fn let_it_finish(&self) {
+        let Some(ready) = &self.ready else { return };
+        let since = Instant::now();
+        while ready.len() < self.under_way.len().min(WAITING) {
+            assert!(since.elapsed().as_secs() < 60, "stuck");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
     /// Gone once every thread is.
     #[cfg(test)]
     pub fn pulse(&self) -> std::sync::Weak<AtomicBool> {
@@ -699,8 +710,9 @@ pub(crate) mod tests {
         for frame in (0..13).map(|n| n * 3 / 2) {
             let stretch = around(&track, frame);
             decoders.play(&stretch);
-            // As on a screen: what was asked for has the time to be done.
-            std::thread::sleep(Duration::from_secs_f64(1.5 / track.frame_rate()));
+            // It is only said to be slow: how quick this computer is, or how
+            // busy, must not matter.
+            decoders.let_it_finish();
             let shown = (decoders.shown_at().unwrap() * track.frame_rate()).round() as i64;
             assert!(shown >= last && (frame - 4..=frame).contains(&shown), "{shown} at {frame}, after {last}");
             different += (shown > last) as usize;
