@@ -26,7 +26,7 @@ SwiftUI, do iOS 16 em diante. No Mac, a loja recebe o app atual (`apps/desktop`)
 3. **França.** O app baixa os modelos por HTTPS com uma biblioteca própria (rustls), não com a da Apple. A Apple pede uma
    declaração a mais [só para distribuir na França](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/).
    Três saídas: deixar a França de fora, fazer a declaração, ou trocar a biblioteca. Recomendo deixar de fora no começo e trocar depois.
-4. **Publicar o código-fonte do FFmpeg** numa versão do GitHub, que a licença pede ([licencas.md](licencas.md)).
+4. **Código-fonte do FFmpeg: feito**, [publicado no GitHub](https://github.com/gume-app/gume/releases/tag/ffmpeg-8.1.3-source), como a licença pede ([licencas.md](licencas.md)).
 5. **Publicar a política de privacidade** (`site/privacidade-ios.html`). Ela vai ao ar sozinha quando este trabalho entrar no `main`.
 6. **Assistente de IA no Mac.** Ficou fora da versão da loja: outro programa não alcança o app dentro do sandbox. Continua na do GitHub.
 7. **Xcode neste Mac: feito** (26.6, com o iOS 26.5). Para compilar aqui o app inteiro falta o alvo do Rust para o simulador e o

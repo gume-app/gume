@@ -37,10 +37,11 @@ find "$here/Gume/Resources" -maxdepth 2 -type f \( -name '*.json' -o -name '*.tx
   -not -path '*.xcassets*' -exec cp {} "$app/Contents/Resources/" \;
 cp -R "$here"/Gume/Resources/*.lproj "$app/Contents/Resources/"
 plist=$app/Contents/Info.plist
+version=$(sed -n 's/^MARKETING_VERSION *= *//p' "$here/Gume.xcconfig")
 cp "$here/Info.plist" "$plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string io.github.gumeapp.gume.catalyst' \
   -c 'Add :CFBundleExecutable string Gume' -c 'Add :CFBundleName string Gume iOS' \
-  -c 'Add :CFBundlePackageType string APPL' -c 'Add :CFBundleShortVersionString string 0.13.2' \
+  -c 'Add :CFBundlePackageType string APPL' -c "Add :CFBundleShortVersionString string $version" \
   -c 'Add :CFBundleVersion string 1' -c 'Add :LSMinimumSystemVersion string 13.0' \
   -c 'Add :CFBundleDevelopmentRegion string en' \
   -c 'Add :UIDeviceFamily array' -c 'Add :UIDeviceFamily:0 integer 2' \

@@ -21,7 +21,7 @@ em que não existe resposta oficial, explicado abaixo: **o risco é baixo, mas n
 | Aviso visível de que o app usa a biblioteca, com o texto da licença | Atendido, dentro do app |
 | Deixar a pessoa modificar o app para uso próprio e fazer engenharia reversa para depurar isso | O contrato padrão da Apple proíbe as duas coisas, mas [abre exceção](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/) para o que as licenças de componentes abertos permitirem. Além disso, o Gume é MIT |
 | Permitir usar uma versão modificada da biblioteca | Pelo código público: qualquer um troca o FFmpeg e recompila (`apps/ios/build-engine.sh`) |
-| Dar acesso ao código exato da biblioteca (6a e 6d) | **Falta**: publicar `ffmpeg-8.1.3.tar.xz` e os `BUILD.md` numa versão do GitHub |
+| Dar acesso ao código exato da biblioteca (6a e 6d) | O código exato [está publicado](https://github.com/gume-app/gume/releases/tag/ffmpeg-8.1.3-source), e o `build-engine.sh` diz como é compilado para iPhone e iPad |
 
 ## O ponto sem resposta oficial
 
@@ -37,7 +37,7 @@ O FFmpeg publica uma [lista de cuidados](https://ffmpeg.org/legal.html), que seg
 
 Para reduzir o risco:
 
-1. Publicar o código do FFmpeg antes do primeiro envio.
+1. Publicar o código do FFmpeg antes do primeiro envio: feito.
 2. Manter o contrato padrão da Apple, que já traz a exceção. Não escrever um próprio.
 3. Manter público o código exato de cada versão enviada.
 

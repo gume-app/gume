@@ -7,7 +7,8 @@ que ninguém pode fazer no seu lugar. As decisões estão em [PLANO.md](PLANO.md
 
 - [x] Identificador definitivo: `app.gume.studio`, o mesmo do Google Play.
 - [ ] Escolher **conta de pessoa ou de empresa**.
-- [ ] Autorizar a publicação da **política de privacidade** e do **código-fonte do FFmpeg**.
+- [x] Código-fonte do FFmpeg [publicado](https://github.com/gume-app/gume/releases/tag/ffmpeg-8.1.3-source).
+- [ ] Autorizar a publicação da **política de privacidade**.
 - [ ] Separar um **vídeo seu**, para as capturas de tela.
 
 ## 1. Inscrição na Apple **(Só você)**

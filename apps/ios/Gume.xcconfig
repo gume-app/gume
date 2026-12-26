@@ -1,6 +1,6 @@
 // The same as on Google Play. The store keeps it for good after the first upload.
 PRODUCT_BUNDLE_IDENTIFIER = app.gume.studio
-MARKETING_VERSION = 0.13.2
+MARKETING_VERSION = 0.13.5
 // Higher with every upload.
 CURRENT_PROJECT_VERSION = 1
 // The ten letters of the Apple developer team; empty builds for simulators.
