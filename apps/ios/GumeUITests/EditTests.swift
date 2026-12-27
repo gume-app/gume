@@ -109,7 +109,8 @@ final class EditTests: XCTestCase {
     private func pickTheVideo() {
         // The picker is another program, shown inside the app.
         let video = app.scrollViews.images.matching(NSPredicate(format: "label CONTAINS[c] 'video'")).firstMatch
-        if !video.waitForExistence(timeout: 40) { print(app.debugDescription) }
+        // On a machine just started it is "Loading…" for over a minute.
+        if !video.waitForExistence(timeout: 240) { print(app.debugDescription) }
         keep("0-picker")
         XCTAssertTrue(video.exists, "the video is in the picker")
         // What is in the picker says it can't be tapped: a point on it can.
