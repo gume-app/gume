@@ -27,7 +27,8 @@ import { join, resolve } from "node:path";
 import manifest from "./ffmpeg.json";
 
 type Download = { url: string; sha256: string };
-type Platform = { os: "windows" | "macos" | "linux" | "android"; arch: "x86_64" | "aarch64" };
+// "iossim" is the iPhone simulator: another system to Apple's linker.
+type Platform = { os: "windows" | "macos" | "linux" | "android" | "ios" | "iossim"; arch: "x86_64" | "aarch64" };
 
 const root = resolve(import.meta.dir, "../../..");
 const cache = join(root, ".cache", "media");
@@ -55,7 +56,7 @@ function hostPlatform(): Platform {
 
 function parsePlatform(key: string): Platform {
   const [os, arch] = key.split("-");
-  if (!["windows", "macos", "linux", "android"].includes(os) || !["x86_64", "aarch64"].includes(arch)) {
+  if (!["windows", "macos", "linux", "android", "ios", "iossim"].includes(os) || !["x86_64", "aarch64"].includes(arch)) {
     throw new Error(`unknown platform ${key}: expected e.g. linux-x86_64`);
   }
   return { os, arch } as Platform;
@@ -142,6 +143,33 @@ function configureFlags(target: Platform, host: Platform): string[] {
       // The system's hardware codecs (h264_videotoolbox), for exporting.
       flags.push("--enable-videotoolbox", "--enable-audiotoolbox");
       if (cross) flags.push("--enable-cross-compile", "--target-os=darwin", `--arch=${target.arch}`);
+      break;
+    }
+    case "ios":
+    case "iossim": {
+      // For iOS 16 and up, with Xcode's compiler. apps/ios/build-engine.sh
+      // turns the libraries into the frameworks the App Store asks for.
+      if (host.os !== "macos") throw new Error("iOS builds need a Mac with Xcode");
+      const sdk = target.os === "ios" ? "iphoneos" : "iphonesimulator";
+      const path = Bun.spawnSync(["xcrun", "--sdk", sdk, "--show-sdk-path"]).stdout.toString().trim();
+      if (!path) throw new Error("iOS SDK not found: install Xcode");
+      const arch = target.arch === "aarch64" ? "arm64" : "x86_64";
+      const version = target.os === "ios" ? "-miphoneos-version-min=16.0" : "-mios-simulator-version-min=16.0";
+      const machine = `-arch ${arch} ${version}`;
+      flags.push(
+        "--enable-cross-compile",
+        "--target-os=darwin",
+        `--arch=${target.arch}`,
+        `--cc=xcrun --sdk ${sdk} clang`,
+        `--cxx=xcrun --sdk ${sdk} clang++`,
+        `--sysroot=${path}`,
+        "--install-name-dir=@rpath",
+        `--extra-cflags=${machine}`,
+        `--extra-ldflags=${machine}`,
+        // The system's hardware codecs (h264_videotoolbox), for exporting.
+        "--enable-videotoolbox",
+        "--enable-audiotoolbox",
+      );
       break;
     }
     case "android": {

@@ -1,0 +1,4 @@
+module GumeEngine {
+    header "gume.h"
+    export *
+}

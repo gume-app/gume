@@ -125,9 +125,9 @@ jobs:
       - name: Test decoding
         run: cargo test --locked -p gume-media
 
-      - name: Test the engine, the desktop app and the Android bridge
+      - name: Test the engine, the desktop app and the phones' bridges
         if: runner.os == 'Linux'
-        run: cargo test --locked -p gume-editor -p gume-desktop -p gume-assistant -p gume-android
+        run: cargo test --locked -p gume-editor -p gume-desktop -p gume-assistant -p gume-android -p gume-ios
 
       - name: Test keeping up on a slow device, with nothing beside it
         if: runner.os == 'Linux'
@@ -136,3 +136,7 @@ jobs:
       - name: Check the desktop app
         if: runner.os != 'Linux'
         run: cargo check --locked -p gume-desktop -p gume-assistant
+
+      - name: Check the desktop app of the Mac App Store
+        if: runner.os == 'macOS'
+        run: cargo check --locked -p gume-desktop --features gume-desktop/mac-store

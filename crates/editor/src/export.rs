@@ -349,11 +349,11 @@ pub fn spawn_as(
                     result = Err("Export cancelled".into());
                 }
                 let result = result.and_then(|encoder| {
-                    let placed = std::fs::rename(&unfinished, &path);
+                    let placed = crate::paths::finish(&unfinished, &path);
                     placed.map(|()| encoder).map_err(|error| format!("Could not save the file: {error}"))
                 });
                 if result.is_err() {
-                    let _ = std::fs::remove_file(&unfinished);
+                    crate::paths::discard(&unfinished);
                 }
                 result
             });
@@ -411,7 +411,7 @@ pub fn clear_unfinished() {
         if let Ok([unfinished, path]) = serde_json::from_str::<[PathBuf; 2]>(&text) {
             let ours = unfinished.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with(".export-"));
             if ours {
-                let _ = std::fs::remove_file(unfinished);
+                crate::paths::discard(&unfinished);
             }
             // Made only to keep the name.
             if std::fs::metadata(&path).is_ok_and(|file| file.is_file() && file.len() == 0) {
@@ -440,7 +440,7 @@ fn places(path: &Path) -> Result<(PathBuf, PathBuf), String> {
     if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
         name = format!("{name}.{extension}");
     }
-    let unfinished = path.with_file_name(name);
+    let unfinished = crate::paths::unfinished(&path, &name);
     Ok((path, unfinished))
 }
 

@@ -136,6 +136,8 @@ impl Held {
             Handle::Side(_) => 0.0,
         };
         match ((way + self.area.rotation).rem_euclid(180.0) / 45.0).round() as u32 {
+            // macOS has these two only for itself, and the App Store checks.
+            1 | 3 if cfg!(feature = "mac-store") => CursorStyle::Crosshair,
             1 => CursorStyle::ResizeUpLeftDownRight,
             2 => CursorStyle::ResizeUpDown,
             3 => CursorStyle::ResizeUpRightDownLeft,
