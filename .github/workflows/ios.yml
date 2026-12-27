@@ -113,7 +113,7 @@ jobs:
             for service in mediaanalysisd mediaanalysisd.service photoanalysisd; do
               xcrun simctl spawn "$device" launchctl bootout "system/com.apple.$service" >/dev/null 2>&1 || true
             done
-            for _ in $(seq 60); do
+            for _ in $(seq 120); do
               [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -lt "$(sysctl -n hw.ncpu)" ] && break
               sleep 5
             done
@@ -126,9 +126,21 @@ jobs:
               sleep 60
             done) >/dev/null 2>&1 &
             stuck=$!
-            (cd apps/ios && xcodebuild test-without-building -project Gume.xcodeproj -scheme Gume \
-              -destination "id=$device" -derivedDataPath build/derived \
-              -resultBundlePath "$GITHUB_WORKSPACE/out/$kind.xcresult") > "out/$kind.log" 2>&1 || failed=1
+            for attempt in 1 2; do
+              rm -rf "out/$kind.xcresult"
+              if (cd apps/ios && xcodebuild test-without-building -project Gume.xcodeproj -scheme Gume \
+                -destination "id=$device" -derivedDataPath build/derived \
+                -resultBundlePath "$GITHUB_WORKSPACE/out/$kind.xcresult") > "out/$kind.log" 2>&1; then break; fi
+              # Xcode's runner may not get ready on a slow machine. Only then,
+              # with nothing of the app tried yet, is there another go.
+              if [ $attempt = 1 ] && ! grep -q "^Test Case .* started" "out/$kind.log"; then
+                echo "$kind: the test never started, once more"
+                grep 'encountered an error' "out/$kind.log" || true
+                continue
+              fi
+              failed=1
+              break
+            done
             kill $watcher $stuck || true
             grep -E ' t = |error:|Test Case|SUCCEEDED|FAILED' "out/$kind.log" | tail -60 || true
             sort -n "out/$kind-memory.txt" | tail -1 | awk -v k="$kind" '{print k ": most memory " int($1/1024) " MB"}'
