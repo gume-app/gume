@@ -23,15 +23,20 @@ permissions:
 
 jobs:
   simulators:
-    name: iPhone and iPad simulators (${{ matrix.os }})
+    name: ${{ matrix.devices }} simulator (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        # Xcode 27, on Apple silicon, is what the store asks for from April
-        # 2027; those machines may be long in coming. The Intel one has Xcode 26.
-        os: [macos-26-intel, xcode-27]
+        include:
+          # Slow ones, with Xcode 26: after an iPhone, the services of an iPad's
+          # simulator (sound, Photos) stopped answering. So one for each.
+          - { os: macos-26-intel, devices: iPhone }
+          - { os: macos-26-intel, devices: iPad }
+          # Apple silicon and Xcode 27, what the store asks for from April
+          # 2027. These machines may be long in coming, so one for both.
+          - { os: xcode-27, devices: iPhone iPad }
     env:
       CARGO_TERM_COLOR: always
     defaults:
@@ -91,10 +96,10 @@ jobs:
             ARCHS=$(uname -m) CODE_SIGNING_ALLOWED=NO -quiet
           du -sh build/derived/Build/Products/Release-iphonesimulator/Gume.app
 
-      - name: Edit and export on an iPhone and an iPad
+      - name: Edit and export on each
         run: |
           failed=0
-          for kind in iPhone iPad; do
+          for kind in ${{ matrix.devices }}; do
             # The biggest ones: their pictures are the size the store asks for.
             [ $kind = iPhone ] && wanted='iPhone.*Pro Max' || wanted='iPad Pro 13'
             device=$(xcrun simctl list devices available -j | jq -r --arg kind "$kind" --arg wanted "$wanted" \
@@ -148,7 +153,7 @@ jobs:
 
       # What a device needs is another build: it must compile and link too.
       - name: Build for devices, unsigned
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && startsWith(matrix.devices, 'iPhone') }}
         run: |
           apps/ios/build-engine.sh iphoneos
           cd apps/ios
@@ -161,7 +166,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-simulators-${{ matrix.os }}
+          name: ios-simulators-${{ matrix.os }}-${{ startsWith(matrix.devices, 'iPhone') && 'iphone' || 'ipad' }}
           path: |
             out
             !out/*.xcresult
